@@ -59,6 +59,22 @@ function isEmail(value: string): boolean {
 }
 
 /**
+ * Supabase URLs are https in production, but local self-hosted stacks run
+ * on http loopback (http://localhost:54321). Allow exactly that: https
+ * anywhere, http only for loopback hosts.
+ */
+function isAllowedCloudUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw.trim());
+    if (u.protocol === 'https:') return !!u.hostname;
+    if (u.protocol !== 'http:') return false;
+    return u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]';
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Account: local-first profile plus optional cloud sign-in (Supabase email
  * OTP over plain fetch — no SDK dependency). Everything works offline.
  */
@@ -114,8 +130,8 @@ export function AccountSection() {
 
   const saveCustomCloud = (anonKey: string) => {
     const url = urlDraft.trim().replace(/\/+$/, '');
-    if (!/^https:\/\/[^\s/]+\.[^\s/]+/.test(url)) {
-      setAuthMsg('Enter a valid Supabase URL first (https://…).');
+    if (!isAllowedCloudUrl(url)) {
+      setAuthMsg('Enter a valid Supabase URL first (https://…, or http://localhost for local dev).');
       return;
     }
     const cfg: CloudConfig = { url, anonKey };

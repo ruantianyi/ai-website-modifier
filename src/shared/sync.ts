@@ -320,17 +320,25 @@ export async function syncNow(): Promise<SyncSummary> {
       continue;
     }
     if (localEmpty || remoteMs > localMs) {
-      // Pull: remote wins.
-      if (isDomainRules(remote.rules)) {
+      // Pull: remote wins — but skip the write when content is identical
+      // (avoids timestamp churn + push/pull oscillation on equal data).
+      const remoteRules = isDomainRules(remote.rules) ? remote.rules : null;
+      const sameRules =
+        remoteRules !== null &&
+        local !== null &&
+        JSON.stringify({ rules: remoteRules.rules }) === JSON.stringify({ rules: local.rules });
+      if (remoteRules && !sameRules) {
         const snapshot: DomainRules = {
-          ...(JSON.parse(JSON.stringify(remote.rules)) as DomainRules),
+          ...(JSON.parse(JSON.stringify(remoteRules)) as DomainRules),
           domain: clean,
           updatedAt: Date.now(),
         };
         await store.set(rulesKeyFor(clean), snapshot);
       }
-      const localVersions = await listVersions(clean).catch(() => []);
-      await store.set(versionsKeyFor(clean), mergeVersions(localVersions, remote.versions));
+      if (!sameRules || localEmpty) {
+        const localVersions = await listVersions(clean).catch(() => []);
+        await store.set(versionsKeyFor(clean), mergeVersions(localVersions, remote.versions));
+      }
       pulled.push(clean);
     } else if (localMs > remoteMs && local) {
       const versions = await listVersions(clean).catch(() => []);

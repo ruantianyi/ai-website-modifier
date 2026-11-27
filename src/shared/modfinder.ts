@@ -51,6 +51,8 @@ export interface PreparedMod {
 
 const SUPABASE_URL_KEY = 'awm_supabase_url';
 const SUPABASE_ANON_KEY = 'awm_supabase_key';
+/** Canonical cloud config written by Settings → Account (preferred). */
+const CLOUD_CONFIG_KEY = 'restyle:account:cloud';
 
 const SETUP_HINT =
   'Public mod search is not configured. Open AI Website Modifier settings and set your ' +
@@ -144,7 +146,29 @@ interface SupabaseConfig {
   anonKey: string;
 }
 
+async function readConfigRecord(): Promise<Record<string, unknown> | null> {
+  const area = chromeLocalArea();
+  if (area) {
+    try {
+      return await area.get(CLOUD_CONFIG_KEY);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 async function getSupabaseConfig(): Promise<SupabaseConfig | null> {
+  // Preferred: the canonical cloud config from Settings → Account.
+  try {
+    const rec = await readConfigRecord();
+    const cfg = rec?.[CLOUD_CONFIG_KEY] as { url?: unknown; anonKey?: unknown } | undefined;
+    if (cfg && typeof cfg.url === 'string' && typeof cfg.anonKey === 'string' && cfg.url && cfg.anonKey) {
+      return { url: cfg.url.replace(/\/+$/, ''), anonKey: cfg.anonKey };
+    }
+  } catch {
+    /* fall through to legacy keys */
+  }
   const url = await readConfigValue(SUPABASE_URL_KEY);
   const anonKey = await readConfigValue(SUPABASE_ANON_KEY);
   if (!url || !anonKey) return null;

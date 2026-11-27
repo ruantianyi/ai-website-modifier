@@ -206,16 +206,21 @@ export async function verifyEmailCode(
     body: JSON.stringify({ email: email.trim(), token: code, type: 'email' }),
   });
   if (!res.ok) throw new Error(`Verification failed: ${await supabaseErrorText(res)}`);
-  const body = (await res.json()) as SupabaseTokenResponse;
-  if (!body.access_token || !body.refresh_token || !body.user?.id) {
+  // GoTrue nests the session ({ user, session: {...} }); accept flat too.
+  const body = (await res.json()) as SupabaseTokenResponse & {
+    session?: SupabaseTokenResponse;
+  };
+  const payload = body.session ?? body;
+  const user = body.user ?? payload.user;
+  if (!payload.access_token || !payload.refresh_token || !user?.id) {
     throw new Error('Unexpected sign-in response from the server.');
   }
   const session: CloudSession = {
-    accessToken: body.access_token,
-    refreshToken: body.refresh_token,
-    userEmail: body.user.email ?? email.trim(),
-    userId: body.user.id,
-    expiresAt: Date.now() + (body.expires_in ?? 3600) * 1000,
+    accessToken: payload.access_token,
+    refreshToken: payload.refresh_token,
+    userEmail: user.email ?? email.trim(),
+    userId: user.id,
+    expiresAt: Date.now() + (payload.expires_in ?? body.expires_in ?? 3600) * 1000,
   };
   await store.set(CLOUD_SESSION_KEY, session);
   return session;
