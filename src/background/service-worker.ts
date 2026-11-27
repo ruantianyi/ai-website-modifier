@@ -68,6 +68,10 @@ import {
   registerInstall,
   searchPublicMods,
 } from '../shared/modfinder.js';
+import { AutoRunner, coerceAction, getAutoState, requestAutoStop } from '../auto/agent.js';
+import { isAutoBrowseSupported, isDrivenTab } from '../auto/driver.js';
+import { closeAllOwnedTabs, forgetTab } from '../auto/group.js';
+import { unsuspendTab } from '../shared/suspendedTabs.js';
 import {
   getLastSync,
   getSyncState,
@@ -1041,10 +1045,10 @@ async function routeMessage(message: unknown, sender: MessageSender): Promise<un
     case 'AWM_PREVIEW_SET': {
       if (typeof msg.tabId !== 'number') throw new Error('No target tab.');
       await ensureContentScript(msg.tabId);
+      // NOTE: the content command is AWM_PREVIEW_CSS (CSS-only by design).
       return contentCall(msg.tabId, {
-        type: 'AWM_PREVIEW_SET',
+        type: 'AWM_PREVIEW_CSS',
         css: String(msg.css ?? ''),
-        js: typeof msg.js === 'string' ? msg.js : '',
       });
     }
     case 'AWM_PREVIEW_CLEAR': {
@@ -1116,6 +1120,47 @@ async function routeMessage(message: unknown, sender: MessageSender): Promise<un
     }
     case 'AWM_DASHBOARD_LIST':
       return handleDashboardList();
+    case 'AWM_AUTO_SUPPORTED':
+      return { supported: isAutoBrowseSupported() };
+    case 'AWM_AUTO_START': {
+      if (!isAutoBrowseSupported()) {
+        throw new Error('Anonymous auto-browse needs Chrome (debugger API for trusted input).');
+      }
+      const goal = String(msg.goal ?? '').trim();
+      if (!goal) throw new Error('Describe the browsing goal first.');
+      const runner = new AutoRunner({
+        goal,
+        ...(typeof msg.startUrl === 'string' && msg.startUrl.trim() ? { startUrl: msg.startUrl.trim() } : {}),
+        ...(typeof msg.maxSteps === 'number' ? { maxSteps: msg.maxSteps } : {}),
+        ...(typeof msg.closeOnDone === 'boolean' ? { closeOnDone: msg.closeOnDone } : {}),
+      });
+      // Fire and forget: the runner persists progress to state storage.
+      void runner.run().catch(() => undefined);
+      return { started: true };
+    }
+    case 'AWM_AUTO_STOP':
+      await requestAutoStop();
+      return { stopping: true };
+    case 'AWM_AUTO_STATE':
+      return getAutoState();
+    case 'AWM_AUTO_CLOSE_TABS':
+      return { closed: await closeAllOwnedTabs() };
+    case 'AWM_AUTO_SCRIPT': {
+      if (!isAutoBrowseSupported()) {
+        throw new Error('Anonymous auto-browse needs Chrome (debugger API for trusted input).');
+      }
+      const startUrl = typeof msg.startUrl === 'string' && msg.startUrl.trim()
+        ? msg.startUrl.trim()
+        : 'https://www.google.com';
+      const raw = Array.isArray(msg.actions) ? msg.actions : [];
+      const actions = raw
+        .map((a) => (a && typeof a === 'object' ? coerceAction(a as Record<string, unknown>) : null))
+        .filter((a): a is NonNullable<typeof a> => a !== null)
+        .slice(0, 60);
+      if (actions.length === 0) throw new Error('No valid script actions.');
+      const runner = new AutoRunner({ goal: `script (${actions.length} steps)` });
+      return { outcomes: await runner.runScript(startUrl, actions) };
+    }
     // Content -> background (AWM_* outbound).
     case 'AWM_CAPTURE_SCREENSHOT': {
       const format = msg.format === 'jpeg' ? 'jpeg' : 'png';
@@ -1270,6 +1315,8 @@ async function sampleDnrMatches(tabId: number): Promise<void> {
 }
 
 async function runClutterFlow(tabId: number, url: string): Promise<void> {
+  // Driven tabs stay pristine: no cosmetic mutations while the agent drives.
+  if (isDrivenTab(tabId)) return;
   const effective = await effectiveBlockingFor(url);
   if (!effective.cosmetic) return;
   await ensureContentScript(tabId);
@@ -1317,6 +1364,8 @@ async function runClutterFlow(tabId: number, url: string): Promise<void> {
 }
 
 async function runHealWatchFlow(tabId: number, url: string): Promise<void> {
+  // Driven tabs are agent territory: no heal watchers while driving.
+  if (isDrivenTab(tabId)) return;
   const settings = await getEffectiveHealSettings(url);
   if (!settings.enabled) return;
   if (!(await shouldCheckNow(url, settings))) return;
@@ -1522,6 +1571,20 @@ function init(): void {
   try {
     tabs?.onActivated?.addListener((info: { tabId: number }) => {
       void refreshBadge(info.tabId).catch(() => undefined);
+    });
+  } catch {
+    /* ignore */
+  }
+
+  try {
+    tabs?.onRemoved?.addListener((tabId: number) => {
+      try {
+        forgetTab(tabId);
+        // Scrub suspension so a recycled tab id never boots suspended.
+        void unsuspendTab(tabId).catch(() => undefined);
+      } catch {
+        /* ignore */
+      }
     });
   } catch {
     /* ignore */

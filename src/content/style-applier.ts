@@ -164,6 +164,12 @@ const isPathScoped = (r: StyleRule): boolean => !isSiteWide(r);
 
 export class StyleApplier {
   private previewTag: HTMLStyleElement | null = null;
+  /**
+   * Automation mode (anonymous auto-browse): when true, no extension CSS
+   * is injected at all, so driven pages carry zero DOM artifacts.
+   * Storage is untouched — refresh() after unsuspend restores everything.
+   */
+  suspended = false;
 
   private layerRule(
     scope: CssScope,
@@ -261,6 +267,13 @@ export class StyleApplier {
    */
   async refresh(url = window.location.href): Promise<ActiveLayers> {
     const layers: ActiveLayers = { global: '', site: '', path: '' };
+    if (this.suspended) {
+      this.writeLayer('global', '');
+      this.writeLayer('site', '');
+      this.writeLayer('path', '');
+      this.clearPreview();
+      return layers;
+    }
     const host = hostOfUrl(url);
     try {
       const settings = await loadSettings();

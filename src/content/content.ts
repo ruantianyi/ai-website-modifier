@@ -9,6 +9,7 @@
 
 import { detectClutter } from '../adblock/detector.js';
 import { browserDom, checkForBreakage } from '../safety/checker.js';
+import { isTabSuspended, suspendTab, unsuspendTab } from '../shared/suspendedTabs.js';
 import { cosmeticKeyFor } from '../storage/keys.js';
 import { ClutterHider } from './clutter-hider.js';
 import { startDashboardBridge } from './dashboard-bridge.js';
@@ -39,9 +40,38 @@ function main(): void {
   startDashboardBridge();
   let picker: ElementPicker | null = null;
   let watcher: HealWatcher | null = null;
+  let ownTabId: number | null = null;
 
   const restore = (): void => {
-    styles.refresh().catch(() => undefined);
+    // Driven tabs stay suspended across same-tab navigations (which reload
+    // this script): check the persisted registry before injecting anything.
+    void (async () => {
+      try {
+        const g = globalThis as unknown as {
+          chrome?: { tabs?: { getCurrent?: (cb: (t: { id?: number }) => void) => void } };
+        };
+        const tab: { id?: number } | null = await new Promise((resolve) => {
+          try {
+            const chromeTabs = g.chrome?.tabs;
+            const get = chromeTabs?.getCurrent;
+            if (!chromeTabs || typeof get !== 'function') {
+              resolve(null);
+              return;
+            }
+            get.call(chromeTabs, (t) => resolve(t ?? null));
+          } catch {
+            resolve(null);
+          }
+        });
+        if (tab && typeof tab.id === 'number') {
+          ownTabId = tab.id;
+          if (await isTabSuspended(tab.id)) styles.suspended = true;
+        }
+      } catch {
+        /* fall through to normal restore */
+      }
+      styles.refresh().catch(() => undefined);
+    })();
   };
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', restore, { once: true });
@@ -103,6 +133,32 @@ function main(): void {
         return styles.getActive();
       case 'AWM_REFRESH':
         return styles.refresh();
+      case 'AWM_AUTOMATION_START': {
+        styles.suspended = true;
+        // The background passes our tab id explicitly (getCurrent may not
+        // have resolved yet on fresh tabs — never depend on boot timing).
+        const startId = typeof message.tabId === 'number' ? message.tabId : ownTabId;
+        if (startId !== null) {
+          ownTabId = startId;
+          await suspendTab(startId).catch(() => undefined);
+        }
+        if (picker?.active) picker.cancel();
+        clutter.clear();
+        clutter.dispose();
+        await styles.refresh();
+        watcher?.dispose();
+        watcher = null;
+        return { suspended: true };
+      }
+      case 'AWM_AUTOMATION_STOP': {
+        styles.suspended = false;
+        const stopId = typeof message.tabId === 'number' ? message.tabId : ownTabId;
+        if (stopId !== null) {
+          ownTabId = stopId;
+          await unsuspendTab(stopId).catch(() => undefined);
+        }
+        return styles.refresh();
+      }
       case 'AWM_PROBE': {
         if (!Array.isArray(message.selectors)) throw new Error('AWM_PROBE requires { selectors: string[] }.');
         return probeSelectors(message.selectors.filter((entry): entry is string => typeof entry === 'string'));

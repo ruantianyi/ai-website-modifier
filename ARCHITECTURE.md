@@ -78,6 +78,30 @@ global mode AND entry AND allowlist AND protected-URL rules. The content
 script enforces the restyle switch on every refresh; the background
 enforces the rest on navigation.
 
+## Anonymous auto-browse (Chrome only)
+
+- `src/auto/human.ts` — pure seeded planners: cursor paths (≤5px endpoint
+  error, no teleports), scroll (≤15px total error), typing (rhythm + always
+  corrected typos), idle drift, breaks (≤1 min every 5–15 min).
+- `src/auto/driver.ts` — one `DriveSession` per tab over `chrome.debugger`
+  (trusted OS-level input; synthetic events would be detectable). Verifies
+  `navigator.webdriver === false`, suspends page modifications, tracks the
+  driven-tab registry, runs idle drift.
+- `src/auto/group.ts` — "AI Browse" tab group (graceful no-group fallback
+  where tabGroups is missing) + owned-tab lifecycle.
+- `src/auto/agent.ts` — planner loop: observe (interactives + scroll) →
+  LLM action JSON (validated/clamped) → execute → repeat. Refuses
+  password/file fields, logins, payments, captchas. `runScript()` runs
+  fixed macros without the LLM (also the E2E path).
+- Stealth rules: driven tabs are skipped by the clutter/heal passes,
+  carry zero DOM artifacts (suspension survives navigation via the
+  `awm_suspended_tabs` registry, scrubbed on tab close), and keep the
+  user's real headers/UA/TLS/fingerprint (spoofing inconsistently would
+  be *more* detectable). Nothing leaves metadata: no extra headers,
+  no automation flags, no page-visible markers.
+- Background owns `AWM_AUTO_*` (start/stop/state/close/script); the
+  options Auto Browse section + popup row are thin clients over it.
+
 ## Cloud (optional)
 
 - Public gallery: `designs` + `votes` + `reports` + `install_events`

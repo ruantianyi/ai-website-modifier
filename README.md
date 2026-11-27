@@ -44,6 +44,14 @@ Version 0.1.0 · Manifest V3 · Chrome + Firefox · local-first (works fully off
 - **Companion dashboard webpage** — local-first gallery (My Designs, Discover,
   Files) that can also **drive the installed extension straight from the page**
   (apply/toggle styles, versions, sync) once you allowlist its origin.
+- **Anonymous auto-browse (Chrome)** — an AI agent that browses in its own
+  "AI Browse" tab group with human-indistinguishable input: debugger-level
+  trusted mouse/keyboard (never synthetic events), curved paths with ≤5px
+  cursor inaccuracy and no teleports, typing rhythm with corrected typos
+  (or paste), ≤15px scroll inaccuracy, idle micro-drifts, human-like breaks
+  up to a minute every 5–15 minutes, and zero artifacts or automation
+  metadata in driven tabs. Hard rails: never touches passwords, logins,
+  payments, or captchas. Manage it in Settings → Auto Browse.
 
 ## Install (load unpacked)
 
@@ -165,3 +173,6 @@ and the single-source-of-truth rules every module follows.
 - **Gallery empty / offline** — Supabase isn't configured; see Cloud setup.
 - **Firefox lost the add-on** — temporary add-ons unload on restart; reload
   via `about:debugging`.
+- **Auto Browse unavailable** — anonymous auto-browse is Chrome-only:
+  Firefox has no debugger API for trusted input, so the section shows an
+  unsupported notice there instead of driving detectably.

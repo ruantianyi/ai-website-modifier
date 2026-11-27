@@ -26,7 +26,7 @@
  *
  * Content-script protocol (via tabs.sendMessage, must match src/content/content.ts):
  *   AWM_PICK_START    {} -> void (pick is delivered via storage key awm_pending_target)
- *   AWM_PREVIEW_SET   {css, js} -> void (CSS-only: generated JS is never executed)
+ *   AWM_PREVIEW_CSS   {css} -> void (CSS-only: generated JS is never executed)
  *   AWM_CLEAR_PREVIEW {} -> void
  */
 
@@ -471,7 +471,7 @@ export async function generateDesign(request: GenerateRequest): Promise<Generate
 export async function setPreview(tabId: number, css: string, js: string): Promise<void> {
   void js; // CSS-only execution: generated JS is disclosed in the UI, never injected.
   try {
-    await tabsSend(tabId, { type: 'AWM_PREVIEW_SET', source: 'awm-popup', css, js });
+    await tabsSend(tabId, { type: 'AWM_PREVIEW_CSS', source: 'awm-popup', css });
   } catch {
     // Fall back to a background relay (some pages only accept relayed previews).
     await runtimeCall('AWM_PREVIEW_SET', { tabId, css, js }, 10000);

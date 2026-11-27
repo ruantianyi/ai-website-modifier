@@ -39,6 +39,7 @@ import { GenerateBar } from './components/GenerateBar';
 import { SafetyPanel } from './components/SafetyPanel';
 import { HistoryDropdown } from './components/HistoryDropdown';
 import { AllowlistToggle } from './components/AllowlistToggle';
+import { AutoBrowseRow } from './components/AutoBrowseRow';
 import { ModFinder } from './components/ModFinder';
 import { SharedDesigns } from './components/SharedDesigns';
 import { AuthChip } from './components/AuthChip';
@@ -483,6 +484,8 @@ export function App() {
                 Paused on {site} — enable above to generate or preview.
               </p>
             )}
+
+            <AutoBrowseRow />
 
             <ModeToggle mode={mode} disabled={controlsDisabled || generating} onChange={handleModeChange} />
             {mode === 'element' && (

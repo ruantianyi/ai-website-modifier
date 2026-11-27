@@ -46,7 +46,8 @@
     "contextMenus",
     "declarativeNetRequest",
     "declarativeNetRequestFeedback",
-    "notifications"
+    "notifications",
+    "tabGroups"
   ],
   "host_permissions": ["http://*/*", "https://*/*"],
   "declarative_net_request": {

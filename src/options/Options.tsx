@@ -5,6 +5,7 @@ import { AutoHealSection } from './sections/AutoHealSection';
 import { AdBlockerSection } from './sections/AdBlockerSection';
 import { AIModelSection } from './sections/AIModelSection';
 import { AccountSection } from './sections/AccountSection';
+import { AutoBrowseSection } from './sections/AutoBrowseSection';
 import { SharingSection } from './sections/SharingSection';
 import { AppearanceSection } from './sections/AppearanceSection';
 import { PerSiteSection } from './sections/PerSiteSection';
@@ -16,6 +17,7 @@ const NAV = [
   { id: 'adblocker', label: 'AdBlocker', icon: '🛡' },
   { id: 'ai-model', label: 'Models', icon: '🤖' },
   { id: 'account', label: 'Account', icon: '👤' },
+  { id: 'auto-browse', label: 'Auto Browse', icon: '🕵️' },
   { id: 'sharing', label: 'Sharing', icon: '🔗' },
   { id: 'appearance', label: 'Appearance', icon: '🎨' },
   { id: 'per-site', label: 'Per-Site', icon: '🌐' },
@@ -146,6 +148,7 @@ export function Options() {
           <AdBlockerSection />
           <AIModelSection />
           <AccountSection />
+          <AutoBrowseSection />
           <SharingSection settings={settings} update={update} />
           <AppearanceSection settings={settings} update={update} />
           <PerSiteSection settings={settings} update={update} />
