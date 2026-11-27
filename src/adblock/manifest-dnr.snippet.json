@@ -1,0 +1,29 @@
+{
+  "_readme": "Merge these keys into BOTH src/manifest.chrome.json and src/manifest.firefox.json. Add 'declarativeNetRequest' to 'permissions'. Add the 'declarative_net_request' block at top level. Copy src/adblock/rules-light.json to <dist>/rules/rules-light.json, rules-aggressive.json to <dist>/rules/rules-aggressive.json, and rules-trackers.json to <dist>/rules/rules-trackers.json during build (see _build_note). Light XOR aggressive is enabled by mode; the trackers ruleset is layered on top whenever 'Block trackers' is on.",
+  "permissions_add": ["declarativeNetRequest", "declarativeNetRequestFeedback"],
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "restyle_blocklist_light",
+        "enabled": true,
+        "path": "rules/rules-light.json"
+      },
+      {
+        "id": "restyle_blocklist_aggressive",
+        "enabled": false,
+        "path": "rules/rules-aggressive.json"
+      },
+      {
+        "id": "restyle_blocklist_trackers",
+        "enabled": true,
+        "path": "rules/rules-trackers.json"
+      }
+    ]
+  },
+  "_build_note": "Vite: extend the extensionAssets plugin in vite.shared.ts to mkdir <outDir>/rules and copyFileSync all three JSON rulesets. Firefox uses the same block (background.scripts build already handled per-browser); no manifest differences needed for DNR. host_permissions http/https already present and required for DNR to match.",
+  "_rule_counts": {
+    "rules-light.json": 32,
+    "rules-aggressive.json": 86,
+    "rules-trackers.json": 42
+  }
+}

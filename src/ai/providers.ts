@@ -1,0 +1,909 @@
+/**
+ * AI Website Modifier — universal BYOK provider layer.
+ *
+ * One interface over 16 cloud + local providers: OpenAI-chat-compatible
+ * APIs (OpenAI, Mistral, Groq, Together, OpenRouter, DeepSeek, xAI,
+ * Fireworks, Perplexity, LM Studio, Custom) plus Anthropic, Gemini,
+ * Cohere, Azure OpenAI, and Ollama.
+ *
+ * Keys are user-supplied (Bring Your Own Key) and read from
+ * `chrome.storage.local` (`restyle_key_<provider>`). All calls use plain
+ * `fetch` so this works in MV3 service workers, content scripts, and pages.
+ *
+ * No dependency on @types/chrome: storage access goes through a minimal
+ * structural interface resolved off `globalThis`.
+ */
+
+export type ProviderId =
+  | 'openai' | 'anthropic' | 'gemini' | 'mistral'
+  | 'groq' | 'together' | 'openrouter' | 'deepseek'
+  | 'xai' | 'cohere' | 'fireworks' | 'perplexity'
+  | 'azure-openai' | 'ollama' | 'lmstudio' | 'custom-openai';
+
+export interface ChatMessage {
+  role: 'system' | 'user' | 'assistant';
+  /** Plain-text content. */
+  content: string;
+  /** Optional screenshots / reference images as data URLs. */
+  images?: string[];
+}
+
+export interface GenerateOptions {
+  model?: string;
+  temperature?: number;
+  maxTokens?: number;
+  /** AbortSignal for cancellation / timeouts. */
+  signal?: AbortSignal;
+  /** When provided, responses stream and each token is pushed here. */
+  onToken?: (token: string) => void;
+  /** Override the provider base URL / endpoint for this call only. */
+  baseUrl?: string;
+}
+
+export interface GenerateResult {
+  text: string;
+  provider: ProviderId;
+  model: string;
+  usage?: { inputTokens?: number; outputTokens?: number };
+}
+
+export class ProviderError extends Error {
+  readonly provider: ProviderId | 'none';
+  readonly status?: number;
+  readonly retryable: boolean;
+  constructor(
+    message: string,
+    provider: ProviderId | 'none' = 'none',
+    status?: number,
+    retryable = false,
+  ) {
+    super(message);
+    this.name = 'ProviderError';
+    this.provider = provider;
+    this.status = status;
+    this.retryable = retryable;
+  }
+}
+
+export interface ProviderMeta {
+  label: string;
+  needsKey: boolean;
+  keyUrl?: string;
+  defaultBaseUrl: string;
+  protocol: 'openai-chat' | 'anthropic' | 'gemini' | 'ollama' | 'cohere';
+  defaultModel: string;
+  local?: boolean;
+}
+
+export const PROVIDER_META: Record<ProviderId, ProviderMeta> = {
+  openai: { label: 'OpenAI', needsKey: true, keyUrl: 'https://platform.openai.com/api-keys', defaultBaseUrl: 'https://api.openai.com/v1', protocol: 'openai-chat', defaultModel: 'gpt-4o-mini' },
+  anthropic: { label: 'Anthropic', needsKey: true, keyUrl: 'https://console.anthropic.com/', defaultBaseUrl: 'https://api.anthropic.com', protocol: 'anthropic', defaultModel: 'claude-3-5-haiku-latest' },
+  gemini: { label: 'Google Gemini', needsKey: true, keyUrl: 'https://aistudio.google.com/app/apikey', defaultBaseUrl: 'https://generativelanguage.googleapis.com', protocol: 'gemini', defaultModel: 'gemini-2.0-flash' },
+  mistral: { label: 'Mistral', needsKey: true, keyUrl: 'https://console.mistral.ai/api-keys', defaultBaseUrl: 'https://api.mistral.ai/v1', protocol: 'openai-chat', defaultModel: 'mistral-small-latest' },
+  groq: { label: 'Groq', needsKey: true, keyUrl: 'https://console.groq.com/keys', defaultBaseUrl: 'https://api.groq.com/openai/v1', protocol: 'openai-chat', defaultModel: 'llama-3.3-70b-versatile' },
+  together: { label: 'Together AI', needsKey: true, keyUrl: 'https://api.together.xyz/settings/api-keys', defaultBaseUrl: 'https://api.together.xyz/v1', protocol: 'openai-chat', defaultModel: 'meta-llama/Llama-3.3-70B-Instruct-Turbo' },
+  openrouter: { label: 'OpenRouter', needsKey: true, keyUrl: 'https://openrouter.ai/keys', defaultBaseUrl: 'https://openrouter.ai/api/v1', protocol: 'openai-chat', defaultModel: 'openai/gpt-4o-mini' },
+  deepseek: { label: 'DeepSeek', needsKey: true, keyUrl: 'https://platform.deepseek.com/api_keys', defaultBaseUrl: 'https://api.deepseek.com/v1', protocol: 'openai-chat', defaultModel: 'deepseek-chat' },
+  xai: { label: 'xAI', needsKey: true, keyUrl: 'https://console.x.ai/', defaultBaseUrl: 'https://api.x.ai/v1', protocol: 'openai-chat', defaultModel: 'grok-3-mini' },
+  cohere: { label: 'Cohere', needsKey: true, keyUrl: 'https://dashboard.cohere.com/api-keys', defaultBaseUrl: 'https://api.cohere.ai', protocol: 'cohere', defaultModel: 'command-r-plus' },
+  fireworks: { label: 'Fireworks AI', needsKey: true, keyUrl: 'https://fireworks.ai/api-keys', defaultBaseUrl: 'https://api.fireworks.ai/inference/v1', protocol: 'openai-chat', defaultModel: 'accounts/fireworks/models/llama-v3p3-70b-instruct' },
+  perplexity: { label: 'Perplexity', needsKey: true, keyUrl: 'https://www.perplexity.ai/settings/api', defaultBaseUrl: 'https://api.perplexity.ai', protocol: 'openai-chat', defaultModel: 'sonar' },
+  'azure-openai': { label: 'Azure OpenAI', needsKey: true, keyUrl: 'https://portal.azure.com/', defaultBaseUrl: '', protocol: 'openai-chat', defaultModel: 'gpt-4o-mini' },
+  ollama: { label: 'Ollama', needsKey: false, defaultBaseUrl: 'http://localhost:11434', protocol: 'ollama', defaultModel: 'llama3.1', local: true },
+  lmstudio: { label: 'LM Studio', needsKey: false, defaultBaseUrl: 'http://localhost:1234', protocol: 'openai-chat', defaultModel: 'local-model', local: true },
+  'custom-openai': { label: 'Custom OpenAI', needsKey: false, defaultBaseUrl: '', protocol: 'openai-chat', defaultModel: 'default' },
+};
+
+/** Default preference order: cloud providers first, local last. */
+export const PROVIDER_IDS: ProviderId[] = [
+  'openai', 'anthropic', 'gemini', 'mistral', 'groq', 'together',
+  'openrouter', 'deepseek', 'xai', 'cohere', 'fireworks', 'perplexity',
+  'azure-openai', 'ollama', 'lmstudio', 'custom-openai',
+];
+
+export const PROVIDER_LABELS: Record<ProviderId, string> = {
+  openai: 'OpenAI',
+  anthropic: 'Anthropic',
+  gemini: 'Google Gemini',
+  mistral: 'Mistral',
+  groq: 'Groq',
+  together: 'Together AI',
+  openrouter: 'OpenRouter',
+  deepseek: 'DeepSeek',
+  xai: 'xAI',
+  cohere: 'Cohere',
+  fireworks: 'Fireworks AI',
+  perplexity: 'Perplexity',
+  'azure-openai': 'Azure OpenAI',
+  ollama: 'Ollama',
+  lmstudio: 'LM Studio',
+  'custom-openai': 'Custom OpenAI',
+};
+
+export const DEFAULT_MODELS: Record<ProviderId, string> = {
+  openai: 'gpt-4o-mini',
+  anthropic: 'claude-3-5-haiku-latest',
+  gemini: 'gemini-2.0-flash',
+  mistral: 'mistral-small-latest',
+  groq: 'llama-3.3-70b-versatile',
+  together: 'meta-llama/Llama-3.3-70B-Instruct-Turbo',
+  openrouter: 'openai/gpt-4o-mini',
+  deepseek: 'deepseek-chat',
+  xai: 'grok-3-mini',
+  cohere: 'command-r-plus',
+  fireworks: 'accounts/fireworks/models/llama-v3p3-70b-instruct',
+  perplexity: 'sonar',
+  'azure-openai': 'gpt-4o-mini',
+  ollama: 'llama3.1',
+  lmstudio: 'local-model',
+  'custom-openai': 'default',
+};
+
+/** Full key names inside chrome.storage.local. */
+export const storageKeyFor = (p: ProviderId): string => `restyle_key_${p}`;
+
+/** Storage keys for user-supplied endpoints (chrome.storage.local + fallbacks). */
+export const CUSTOM_BASE_URL_KEY = 'restyle_custom_baseurl';
+export const AZURE_BASE_URL_KEY = 'restyle_azure_baseurl';
+export const OLLAMA_BASE_URL_KEY = 'restyle_ollama_baseurl';
+export const LMSTUDIO_BASE_URL_KEY = 'restyle_lmstudio_baseurl';
+
+/* ------------------------------------------------------------------ */
+/* Storage (chrome.storage.local with safe fallbacks)                   */
+/* ------------------------------------------------------------------ */
+
+interface ChromeStorageArea {
+  get(keys: string | string[]): Promise<Record<string, unknown>>;
+  set(items: Record<string, unknown>): Promise<void>;
+  remove(keys: string | string[]): Promise<void>;
+}
+
+function chromeLocalArea(): ChromeStorageArea | undefined {
+  const g = globalThis as unknown as {
+    browser?: { storage?: { local?: ChromeStorageArea } };
+    chrome?: { storage?: { local?: ChromeStorageArea } };
+  };
+  // browser.* first (Firefox native promises), chrome.* fallback.
+  return g.browser?.storage?.local ?? g.chrome?.storage?.local;
+}
+
+/** In-memory fallback for tests / non-extension pages. */
+const memoryKeys = new Map<string, string>();
+const memoryStrings = new Map<string, string>();
+
+function localStorageGet(key: string): string | undefined {
+  try {
+    if (typeof localStorage === 'undefined') return undefined;
+    return localStorage.getItem(key) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function localStorageSet(key: string, value: string | null): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {
+    /* storage unavailable (private mode, SW scope) — ignore */
+  }
+}
+
+async function getStoredString(key: string): Promise<string> {
+  const area = chromeLocalArea();
+  if (area) {
+    const out = await area.get(key);
+    const v = out[key];
+    return typeof v === 'string' ? v.trim() : '';
+  }
+  return (memoryStrings.get(key) ?? localStorageGet(key) ?? '').trim();
+}
+
+async function setStoredString(key: string, value: string): Promise<void> {
+  const v = value.trim();
+  const area = chromeLocalArea();
+  if (area) {
+    if (!v) await area.remove(key);
+    else await area.set({ [key]: v });
+    return;
+  }
+  if (!v) {
+    memoryStrings.delete(key);
+    localStorageSet(key, null);
+  } else {
+    memoryStrings.set(key, v);
+    localStorageSet(key, v);
+  }
+}
+
+export async function getApiKey(provider: ProviderId): Promise<string | undefined> {
+  const area = chromeLocalArea();
+  if (area) {
+    const out = await area.get(storageKeyFor(provider));
+    const v = out[storageKeyFor(provider)];
+    if (typeof v === 'string' && v.trim()) return v.trim();
+    return undefined;
+  }
+  return memoryKeys.get(provider) ?? localStorageGet(storageKeyFor(provider));
+}
+
+export async function setApiKey(provider: ProviderId, key: string): Promise<void> {
+  const value = key.trim();
+  const area = chromeLocalArea();
+  if (area) {
+    if (!value) await area.remove(storageKeyFor(provider));
+    else await area.set({ [storageKeyFor(provider)]: value });
+    return;
+  }
+  if (!value) {
+    memoryKeys.delete(provider);
+    localStorageSet(storageKeyFor(provider), null);
+  } else {
+    memoryKeys.set(provider, value);
+    localStorageSet(storageKeyFor(provider), value);
+  }
+}
+
+export async function hasApiKey(provider: ProviderId): Promise<boolean> {
+  return (await getApiKey(provider)) !== undefined;
+}
+
+/** Stored endpoint for custom/azure/ollama/lmstudio, else the provider default. */
+export async function getProviderBaseUrl(provider: ProviderId): Promise<string> {
+  if (provider === 'custom-openai') return getStoredString(CUSTOM_BASE_URL_KEY);
+  if (provider === 'azure-openai') return getStoredString(AZURE_BASE_URL_KEY);
+  if (provider === 'ollama') {
+    return (await getStoredString(OLLAMA_BASE_URL_KEY)) || PROVIDER_META.ollama.defaultBaseUrl;
+  }
+  if (provider === 'lmstudio') {
+    return (await getStoredString(LMSTUDIO_BASE_URL_KEY)) || PROVIDER_META.lmstudio.defaultBaseUrl;
+  }
+  return PROVIDER_META[provider].defaultBaseUrl;
+}
+
+export async function setProviderBaseUrl(
+  provider: 'custom-openai' | 'azure-openai' | 'ollama' | 'lmstudio',
+  url: string,
+): Promise<void> {
+  const key =
+    provider === 'azure-openai'
+      ? AZURE_BASE_URL_KEY
+      : provider === 'ollama'
+        ? OLLAMA_BASE_URL_KEY
+        : provider === 'lmstudio'
+          ? LMSTUDIO_BASE_URL_KEY
+          : CUSTOM_BASE_URL_KEY;
+  await setStoredString(key, url);
+}
+
+/** Providers usable right now: keyed cloud, stored custom endpoint, keyless local. */
+export async function listConfiguredProviders(): Promise<ProviderId[]> {
+  const out: ProviderId[] = [];
+  for (const p of PROVIDER_IDS) {
+    if (p === 'custom-openai') {
+      if (await getStoredString(CUSTOM_BASE_URL_KEY)) out.push(p);
+    } else if (!PROVIDER_META[p].needsKey) {
+      out.push(p);
+    } else if (await hasApiKey(p)) {
+      out.push(p);
+    }
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* Generation                                                           */
+/* ------------------------------------------------------------------ */
+
+export async function generateWithProvider(
+  provider: ProviderId,
+  messages: ChatMessage[],
+  options: GenerateOptions = {},
+): Promise<GenerateResult> {
+  const meta = PROVIDER_META[provider];
+  const key = (await getApiKey(provider)) ?? '';
+  if (meta.needsKey && !key) {
+    throw new ProviderError(
+      `No API key for ${meta.label}. Add one in AI Website Modifier settings.`,
+      provider,
+      401,
+      false,
+    );
+  }
+  switch (meta.protocol) {
+    case 'anthropic':
+      return generateAnthropic(key, messages, options);
+    case 'gemini':
+      return generateGemini(key, messages, options);
+    case 'ollama':
+      return generateOllama(messages, options);
+    case 'cohere':
+      return generateCohere(key, messages, options);
+    case 'openai-chat':
+      if (provider === 'azure-openai') return generateAzure(key, messages, options);
+      return generateOpenAIChat(provider, key, messages, options);
+  }
+}
+
+/**
+ * Try each configured provider in `preferredOrder` until one succeeds.
+ * Throws the last ProviderError when every provider fails.
+ */
+export async function generateAuto(
+  messages: ChatMessage[],
+  options: GenerateOptions & { preferredOrder?: ProviderId[] } = {},
+): Promise<GenerateResult> {
+  const { preferredOrder, ...rest } = options;
+  const configured = await listConfiguredProviders();
+  if (configured.length === 0) {
+    throw new ProviderError(
+      'No AI providers configured. Add a key in settings or run Ollama / LM Studio locally.',
+      'none',
+      401,
+      false,
+    );
+  }
+  const order = (preferredOrder ?? []).filter((p) => configured.includes(p));
+  for (const p of configured) if (!order.includes(p)) order.push(p);
+
+  let lastError: ProviderError | undefined;
+  for (const p of order) {
+    try {
+      return await generateWithProvider(p, messages, rest);
+    } catch (err) {
+      lastError = err instanceof ProviderError ? err : new ProviderError(String(err), p);
+      // A different provider has a different key/endpoint, so keep trying.
+    }
+  }
+  throw lastError as ProviderError;
+}
+
+/* --------------------- Generic OpenAI-chat-compatible ------------- */
+
+type OpenAIContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } };
+
+function toOpenAIMessages(messages: ChatMessage[]): Array<{
+  role: string;
+  content: string | OpenAIContentPart[];
+}> {
+  return messages.map((m) => {
+    if (!m.images || m.images.length === 0) return { role: m.role, content: m.content };
+    const parts: OpenAIContentPart[] = [{ type: 'text', text: m.content }];
+    for (const url of m.images) parts.push({ type: 'image_url', image_url: { url } });
+    return { role: m.role, content: parts };
+  });
+}
+
+function chatCompletionsUrl(provider: ProviderId, base: string): string {
+  const root = base.replace(/\/+$/, '');
+  // LM Studio serves the OpenAI API under /v1.
+  if (provider === 'lmstudio' && !root.endsWith('/v1')) return `${root}/v1/chat/completions`;
+  return `${root}/chat/completions`;
+}
+
+async function resolveChatBase(provider: ProviderId, options: GenerateOptions): Promise<string> {
+  const override = options.baseUrl?.trim();
+  if (override) return override;
+  if (provider === 'custom-openai') {
+    const custom = await getStoredString(CUSTOM_BASE_URL_KEY);
+    if (!custom) {
+      throw new ProviderError(
+        'No base URL for Custom OpenAI. Set one in AI Website Modifier settings.',
+        provider,
+        400,
+        false,
+      );
+    }
+    return custom;
+  }
+  if (provider === 'lmstudio' || provider === 'ollama') {
+    return getProviderBaseUrl(provider);
+  }
+  return PROVIDER_META[provider].defaultBaseUrl;
+}
+
+/** Shared POST + SSE/streaming + parse for every chat/completions endpoint. */
+async function postChatCompletions(
+  provider: ProviderId,
+  url: string,
+  headers: Record<string, string>,
+  body: Record<string, unknown>,
+  model: string,
+  options: GenerateOptions,
+): Promise<GenerateResult> {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+    signal: options.signal,
+  });
+  if (!res.ok) throw await chatApiError(provider, res);
+  if (options.onToken && res.body) {
+    let text = '';
+    for await (const data of sseDataLines(res.body)) {
+      if (data === '[DONE]') break;
+      try {
+        const delta = (JSON.parse(data) as { choices?: Array<{ delta?: { content?: unknown } }> })
+          .choices?.[0]?.delta?.content;
+        if (typeof delta === 'string' && delta) {
+          text += delta;
+          options.onToken?.(delta);
+        }
+      } catch {
+        /* partial JSON chunk — skip */
+      }
+    }
+    return { text, provider, model };
+  }
+  const json = (await res.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+    usage?: { prompt_tokens?: number; completion_tokens?: number };
+  };
+  const text = json.choices?.[0]?.message?.content ?? '';
+  if (!text) {
+    throw new ProviderError(`${PROVIDER_META[provider].label} returned an empty response.`, provider);
+  }
+  return {
+    text,
+    provider,
+    model,
+    usage: { inputTokens: json.usage?.prompt_tokens, outputTokens: json.usage?.completion_tokens },
+  };
+}
+
+async function generateOpenAIChat(
+  provider: ProviderId,
+  key: string,
+  messages: ChatMessage[],
+  options: GenerateOptions,
+): Promise<GenerateResult> {
+  const model = options.model ?? DEFAULT_MODELS[provider];
+  const base = await resolveChatBase(provider, options);
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (key) headers.Authorization = `Bearer ${key}`;
+  if (provider === 'openrouter') {
+    headers['HTTP-Referer'] = 'https://github.com/ai-website-modifier';
+    headers['X-Title'] = 'AI Website Modifier';
+  }
+  return postChatCompletions(
+    provider,
+    chatCompletionsUrl(provider, base),
+    headers,
+    {
+      model,
+      messages: toOpenAIMessages(messages),
+      temperature: options.temperature ?? 0.3,
+      max_tokens: options.maxTokens ?? 2048,
+      stream: Boolean(options.onToken),
+    },
+    model,
+    options,
+  );
+}
+
+async function chatApiError(provider: ProviderId, res: Response): Promise<ProviderError> {
+  let detail = res.statusText;
+  try {
+    const j = (await res.json()) as { error?: { message?: string } | string; message?: string };
+    if (typeof j.error === 'string') detail = j.error;
+    else if (j.error?.message) detail = j.error.message;
+    else if (typeof j.message === 'string') detail = j.message;
+  } catch {
+    /* keep statusText */
+  }
+  return new ProviderError(
+    `${PROVIDER_META[provider].label} error (${res.status}): ${detail}`,
+    provider,
+    res.status,
+    res.status === 429 || res.status >= 500,
+  );
+}
+
+/* ------------------------------ Azure ----------------------------- */
+
+const AZURE_API_VERSION = '2024-08-01-preview';
+
+async function generateAzure(
+  key: string,
+  messages: ChatMessage[],
+  options: GenerateOptions,
+): Promise<GenerateResult> {
+  // For Azure, `model` is the deployment name.
+  const model = options.model ?? DEFAULT_MODELS['azure-openai'];
+  const base = options.baseUrl?.trim() || (await getStoredString(AZURE_BASE_URL_KEY));
+  if (!base) {
+    throw new ProviderError(
+      'No endpoint for Azure OpenAI. Set one in AI Website Modifier settings.',
+      'azure-openai',
+      400,
+      false,
+    );
+  }
+  const url =
+    `${base.replace(/\/+$/, '')}/openai/deployments/${encodeURIComponent(model)}` +
+    `/chat/completions?api-version=${AZURE_API_VERSION}`;
+  return postChatCompletions(
+    'azure-openai',
+    url,
+    { 'Content-Type': 'application/json', 'api-key': key },
+    {
+      messages: toOpenAIMessages(messages),
+      temperature: options.temperature ?? 0.3,
+      max_tokens: options.maxTokens ?? 2048,
+      stream: Boolean(options.onToken),
+    },
+    model,
+    options,
+  );
+}
+
+/* ------------------------------ Anthropic ------------------------- */
+
+function dataUrlToBase64(dataUrl: string): { mediaType: string; data: string } | undefined {
+  const m = /^data:([^;,]+)?(;base64)?,(.*)$/s.exec(dataUrl);
+  if (!m) return undefined;
+  if (m[2] !== ';base64') return undefined;
+  return { mediaType: m[1] || 'image/png', data: m[3] };
+}
+
+function toAnthropicPayload(messages: ChatMessage[]): {
+  system?: string;
+  messages: Array<{ role: 'user' | 'assistant'; content: unknown[] }>;
+} {
+  const system = messages
+    .filter((m) => m.role === 'system')
+    .map((m) => m.content)
+    .join('\n\n');
+  const rest = messages.filter((m) => m.role !== 'system');
+  return {
+    ...(system ? { system } : {}),
+    messages: rest.map((m) => {
+      const content: unknown[] = [{ type: 'text', text: m.content }];
+      for (const url of m.images ?? []) {
+        const parsed = dataUrlToBase64(url);
+        if (parsed) {
+          content.push({
+            type: 'image',
+            source: { type: 'base64', media_type: parsed.mediaType, data: parsed.data },
+          });
+        }
+      }
+      return { role: m.role === 'assistant' ? 'assistant' : 'user', content };
+    }),
+  };
+}
+
+async function generateAnthropic(
+  key: string,
+  messages: ChatMessage[],
+  options: GenerateOptions,
+): Promise<GenerateResult> {
+  const model = options.model ?? DEFAULT_MODELS.anthropic;
+  const stream = Boolean(options.onToken);
+  const { system, messages: anthropicMessages } = toAnthropicPayload(messages);
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': key,
+      'anthropic-version': '2023-06-01',
+      // Required for direct browser calls; harmless in service workers.
+      'anthropic-dangerous-direct-browser-access': 'true',
+    },
+    body: JSON.stringify({
+      model,
+      max_tokens: options.maxTokens ?? 2048,
+      temperature: options.temperature ?? 0.3,
+      stream,
+      ...(system ? { system } : {}),
+      messages: anthropicMessages,
+    }),
+    signal: options.signal,
+  });
+  if (!res.ok) throw await chatApiError('anthropic', res);
+  if (stream && res.body) {
+    let text = '';
+    for await (const data of sseDataLines(res.body)) {
+      try {
+        const evt = JSON.parse(data) as { type?: string; delta?: { text?: string } };
+        if (evt.type === 'content_block_delta' && evt.delta?.text) {
+          text += evt.delta.text;
+          options.onToken?.(evt.delta.text);
+        }
+      } catch {
+        /* partial chunk — skip */
+      }
+    }
+    return { text, provider: 'anthropic', model };
+  }
+  const json = (await res.json()) as {
+    content?: Array<{ type?: string; text?: string }>;
+    usage?: { input_tokens?: number; output_tokens?: number };
+  };
+  const text = (json.content ?? [])
+    .filter((b) => b.type === 'text' && b.text)
+    .map((b) => b.text as string)
+    .join('');
+  if (!text) throw new ProviderError('Anthropic returned an empty response.', 'anthropic');
+  return {
+    text,
+    provider: 'anthropic',
+    model,
+    usage: { inputTokens: json.usage?.input_tokens, outputTokens: json.usage?.output_tokens },
+  };
+}
+
+/* -------------------------------- Gemini --------------------------- */
+
+function toGeminiContents(messages: ChatMessage[]): Array<{
+  role: 'user' | 'model';
+  parts: unknown[];
+}> {
+  return messages
+    .filter((m) => m.role !== 'system')
+    .map((m) => {
+      const parts: unknown[] = [{ text: m.content }];
+      for (const url of m.images ?? []) {
+        const parsed = dataUrlToBase64(url);
+        if (parsed) {
+          parts.push({ inline_data: { mime_type: parsed.mediaType, data: parsed.data } });
+        }
+      }
+      return { role: m.role === 'assistant' ? ('model' as const) : ('user' as const), parts };
+    });
+}
+
+async function generateGemini(
+  key: string,
+  messages: ChatMessage[],
+  options: GenerateOptions,
+): Promise<GenerateResult> {
+  const model = options.model ?? DEFAULT_MODELS.gemini;
+  const stream = Boolean(options.onToken);
+  const system = messages
+    .filter((m) => m.role === 'system')
+    .map((m) => m.content)
+    .join('\n\n');
+  const endpoint = stream ? 'streamGenerateContent?alt=sse' : 'generateContent';
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    model,
+  )}:${endpoint}&key=${encodeURIComponent(key)}`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      ...(system ? { system_instruction: { parts: [{ text: system }] } } : {}),
+      contents: toGeminiContents(messages),
+      generationConfig: {
+        temperature: options.temperature ?? 0.3,
+        maxOutputTokens: options.maxTokens ?? 2048,
+      },
+    }),
+    signal: options.signal,
+  });
+  if (!res.ok) throw await chatApiError('gemini', res);
+  if (stream && res.body) {
+    let text = '';
+    for await (const data of sseDataLines(res.body)) {
+      try {
+        const parts = JSON.parse(data)?.candidates?.[0]?.content?.parts;
+        if (Array.isArray(parts)) {
+          for (const p of parts) {
+            if (typeof p?.text === 'string' && p.text) {
+              text += p.text;
+              options.onToken?.(p.text);
+            }
+          }
+        }
+      } catch {
+        /* partial chunk — skip */
+      }
+    }
+    return { text, provider: 'gemini', model };
+  }
+  const json = (await res.json()) as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+  };
+  const parts = json.candidates?.[0]?.content?.parts ?? [];
+  const text = parts.map((p) => p.text ?? '').join('');
+  if (!text) throw new ProviderError('Gemini returned an empty response.', 'gemini');
+  return {
+    text,
+    provider: 'gemini',
+    model,
+    usage: {
+      inputTokens: json.usageMetadata?.promptTokenCount,
+      outputTokens: json.usageMetadata?.candidatesTokenCount,
+    },
+  };
+}
+
+/* -------------------------------- Ollama --------------------------- */
+
+function toOllamaMessages(
+  messages: ChatMessage[],
+): Array<{ role: string; content: string; images?: string[] }> {
+  return messages.map((m) => {
+    // Ollama wants raw base64 (no data: prefix) for image bytes.
+    const images = (m.images ?? [])
+      .filter((u) => u.startsWith('data:'))
+      .map((u) => {
+        const comma = u.indexOf(',');
+        return comma >= 0 ? u.slice(comma + 1) : '';
+      })
+      .filter((b) => b.length > 0);
+    return images.length > 0
+      ? { role: m.role, content: m.content, images }
+      : { role: m.role, content: m.content };
+  });
+}
+
+async function generateOllama(
+  messages: ChatMessage[],
+  options: GenerateOptions,
+): Promise<GenerateResult> {
+  const model = options.model ?? DEFAULT_MODELS.ollama;
+  const base = options.baseUrl?.trim() || (await getProviderBaseUrl('ollama'));
+  const stream = Boolean(options.onToken);
+  const res = await fetch(`${base.replace(/\/+$/, '')}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model,
+      messages: toOllamaMessages(messages),
+      stream,
+      options: { temperature: options.temperature ?? 0.3 },
+    }),
+    signal: options.signal,
+  });
+  if (!res.ok) throw await chatApiError('ollama', res);
+  if (stream && res.body) {
+    let text = '';
+    for await (const line of ndjsonLines(res.body)) {
+      try {
+        const evt = JSON.parse(line) as { message?: { content?: unknown }; done?: boolean };
+        const chunk = evt.message?.content;
+        if (typeof chunk === 'string' && chunk) {
+          text += chunk;
+          options.onToken?.(chunk);
+        }
+        if (evt.done) break;
+      } catch {
+        /* partial chunk — skip */
+      }
+    }
+    return { text, provider: 'ollama', model };
+  }
+  const json = (await res.json()) as {
+    message?: { content?: string };
+    prompt_eval_count?: number;
+    eval_count?: number;
+  };
+  const text = json.message?.content ?? '';
+  if (!text) throw new ProviderError('Ollama returned an empty response.', 'ollama');
+  return {
+    text,
+    provider: 'ollama',
+    model,
+    usage: { inputTokens: json.prompt_eval_count, outputTokens: json.eval_count },
+  };
+}
+
+/* -------------------------------- Cohere --------------------------- */
+
+async function generateCohere(
+  key: string,
+  messages: ChatMessage[],
+  options: GenerateOptions,
+): Promise<GenerateResult> {
+  const model = options.model ?? DEFAULT_MODELS.cohere;
+  const stream = Boolean(options.onToken);
+  const preamble = messages
+    .filter((m) => m.role === 'system')
+    .map((m) => m.content)
+    .join('\n\n');
+  const convo = messages.filter((m) => m.role !== 'system');
+  const last = convo[convo.length - 1];
+  const history = convo.slice(0, -1).map((m) => ({
+    role: m.role === 'assistant' ? 'CHATBOT' : 'USER',
+    message: m.content,
+  }));
+  const res = await fetch('https://api.cohere.ai/v1/chat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+    body: JSON.stringify({
+      model,
+      message: last?.content || 'Hello',
+      ...(history.length > 0 ? { chat_history: history } : {}),
+      ...(preamble ? { preamble } : {}),
+      temperature: options.temperature ?? 0.3,
+      max_tokens: options.maxTokens ?? 2048,
+      stream,
+    }),
+    signal: options.signal,
+  });
+  if (!res.ok) throw await chatApiError('cohere', res);
+  if (stream && res.body) {
+    let text = '';
+    for await (const data of sseDataLines(res.body)) {
+      try {
+        const evt = JSON.parse(data) as { event_type?: string; text?: unknown };
+        if (evt.event_type === 'text-generation' && typeof evt.text === 'string' && evt.text) {
+          text += evt.text;
+          options.onToken?.(evt.text);
+        }
+        if (evt.event_type === 'stream-end') break;
+      } catch {
+        /* partial chunk — skip */
+      }
+    }
+    return { text, provider: 'cohere', model };
+  }
+  const json = (await res.json()) as {
+    text?: string;
+    meta?: { billed_units?: { input_tokens?: number; output_tokens?: number } };
+  };
+  const text = json.text ?? '';
+  if (!text) throw new ProviderError('Cohere returned an empty response.', 'cohere');
+  return {
+    text,
+    provider: 'cohere',
+    model,
+    usage: {
+      inputTokens: json.meta?.billed_units?.input_tokens,
+      outputTokens: json.meta?.billed_units?.output_tokens,
+    },
+  };
+}
+
+/* ------------------------------ Stream helpers -------------------- */
+
+/** Yield each `data:` payload from a Server-Sent Events byte stream. */
+async function* sseDataLines(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (trimmed.startsWith('data:')) yield trimmed.slice(5).trim();
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+/** Yield each non-empty line from a newline-delimited JSON byte stream. */
+async function* ndjsonLines(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (trimmed) yield trimmed;
+      }
+    }
+    const tail = buffer.trim();
+    if (tail) yield tail;
+  } finally {
+    reader.releaseLock();
+  }
+}

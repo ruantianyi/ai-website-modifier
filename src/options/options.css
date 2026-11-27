@@ -1,0 +1,36 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --restyle-accent: #8b5cf6;
+}
+
+html, body {
+  background-color: #09090b;
+  color: #f4f4f5;
+  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+/* Light theme follows the stored Appearance setting. */
+html:not(.dark), html:not(.dark) body {
+  background-color: #fafafa;
+  color: #18181b;
+}
+
+/* Compact density tightens section padding. */
+html[data-density='compact'] section[id^='section-'] > div:last-child {
+  padding-top: 0.75rem;
+  padding-bottom: 0.75rem;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: #3f3f46;
+  border-radius: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}

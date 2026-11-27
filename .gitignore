@@ -1,0 +1,9 @@
+node_modules/
+dist/
+dist-firefox/
+dashboard/dist/
+dashboard/.env
+.npm-cache/
+*.log
+.DS_Store
+Thumbs.db

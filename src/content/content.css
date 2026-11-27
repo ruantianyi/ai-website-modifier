@@ -1,0 +1,35 @@
+/* AI Website Modifier — content-script styles (picker overlay only). */
+
+#awm-picker-highlight,
+[data-awm='picker-highlight'] {
+  position: fixed !important;
+  display: none;
+  box-sizing: border-box !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 2px solid #7c3aed !important;
+  border-radius: 3px !important;
+  background: rgba(124, 58, 237, 0.12) !important;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.6) !important;
+  pointer-events: none !important;
+  z-index: 2147483647 !important;
+}
+
+#awm-picker-label,
+[data-awm='picker-label'] {
+  position: fixed !important;
+  display: none;
+  max-width: 60vw !important;
+  padding: 2px 8px !important;
+  border-radius: 4px !important;
+  background: #7c3aed !important;
+  color: #ffffff !important;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif !important;
+  font-size: 12px !important;
+  line-height: 1.4 !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  pointer-events: none !important;
+  z-index: 2147483647 !important;
+}

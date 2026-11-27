@@ -1,0 +1,1610 @@
+/**
+ * AI Website Modifier — MV3 background service worker (Chrome) /
+ * background script (Firefox).
+ *
+ * Stateless by design (workers are killed when idle): every handler reads
+ * fresh state from storage. Responsibilities:
+ *   - AWM_* protocol for popup + content (generate, preview relay, save,
+ *     undo, versions, site state, shared designs, auth, reports, heal)
+ *   - screenshots (captureVisibleTab), picker picks, heal reports
+ *   - RESTYLE_* compatibility shim for the options pages
+ *   - adblock:* dispatch, DNR sync, per-navigation clutter + heal + stats
+ *   - toolbar badge, context menus, notifications, install migration
+ *
+ * No @types/chrome: all extension APIs are structural (browser.* first,
+ * chrome.* fallback, promise-or-callback tolerant).
+ */
+
+import {
+  handleAdblockMessage,
+  mergeAiCosmeticRules,
+  RULESET_IDS,
+  syncAdblockFromSettings,
+  validateAiSelectors,
+  type AdblockMessage,
+} from '../adblock/bridge.js';
+import { effectiveBlockingFor } from '../adblock/modes.js';
+import { sanitizeCSS } from '../ai/cssSafety.js';
+import {
+  detectRamTier,
+  getModelInfo,
+  recommendModels,
+} from '../ai/localModels.js';
+import {
+  PROVIDER_IDS,
+  PROVIDER_LABELS,
+  setProviderBaseUrl,
+  type ProviderId,
+} from '../ai/providers.js';
+import { FixError, generateFix } from '../ai/router.js';
+import type { AiProviderId, FixMode } from '../ai/types.js';
+import {
+  BROKEN_MIN_SELECTORS,
+  BROKEN_RATIO_THRESHOLD,
+  extractSelectors,
+  type HealCheckResult,
+} from '../heal/detect.js';
+import {
+  approveProposal,
+  dismissProposal,
+  healFromReport,
+  listProposals,
+  maybeHeal,
+  setRegenerateHandler,
+} from '../heal/runner.js';
+import { getEffectiveHealSettings, shouldCheckNow } from '../heal/settings.js';
+import { applyAutofixPlan, planAutofix } from '../safety/autofix.js';
+import type { BreakageFinding } from '../safety/checker.js';
+import {
+  effectiveRestyleEnabled,
+  loadSettings,
+  saveSettings,
+  SETTINGS_KEY,
+  type AiMode,
+  type ReStyleSettings,
+} from '../shared/settings.js';
+import {
+  getPublicModById,
+  registerInstall,
+  searchPublicMods,
+} from '../shared/modfinder.js';
+import {
+  getLastSync,
+  getSyncState,
+  pushDomainBestEffort,
+  syncNow,
+} from '../shared/sync.js';
+import { siteKeyForUrl, tryCanonicalSiteKey } from '../shared/domains.js';
+import { store } from '../storage/store.js';
+import { domainOf } from '../storage/keys.js';
+import {
+  deleteRule,
+  listRules,
+  loadDomainRules,
+  resolveCss,
+  upsertRule,
+} from '../storage/rules.js';
+import { listVersions, pushVersion, restoreVersion } from '../storage/versions.js';
+
+/* ------------------------------------------------------------------ */
+/* Extension API access (browser.* first, chrome.* fallback)            */
+/* ------------------------------------------------------------------ */
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type AnyApi = any;
+
+function extNs(): { browserApi: AnyApi; chromeApi: AnyApi } {
+  const g = globalThis as unknown as { browser?: AnyApi; chrome?: AnyApi };
+  return { browserApi: g.browser, chromeApi: g.chrome };
+}
+
+/** Call a promise-or-callback extension function uniformly. */
+async function extCall<T>(primary: unknown, fallback: unknown, ...args: unknown[]): Promise<T> {
+  if (typeof primary === 'function') {
+    return (await (primary as (...a: unknown[]) => Promise<T>)(...args)) as T;
+  }
+  if (typeof fallback === 'function') {
+    return await new Promise<T>((resolve, reject) => {
+      try {
+        (fallback as (...a: unknown[]) => void)(...args, (response: unknown) => {
+          const { chromeApi } = extNs();
+          const lastError = chromeApi?.runtime?.lastError as { message?: string } | undefined;
+          if (lastError) reject(new Error(lastError.message ?? 'Extension API error.'));
+          else resolve(response as T);
+        });
+      } catch (err) {
+        reject(err instanceof Error ? err : new Error(String(err)));
+      }
+    });
+  }
+  throw new Error('Extension API unavailable.');
+}
+
+interface TabInfo {
+  id?: number;
+  url?: string;
+  title?: string;
+  windowId?: number;
+  active?: boolean;
+}
+
+async function tabsQuery(query: Record<string, unknown>): Promise<TabInfo[]> {
+  const { browserApi, chromeApi } = extNs();
+  try {
+    return await extCall<TabInfo[]>(
+      browserApi?.tabs?.query && ((q: unknown) => browserApi.tabs.query(q)),
+      chromeApi?.tabs?.query && ((q: unknown, cb: unknown) => chromeApi.tabs.query(q, cb)),
+      query,
+    );
+  } catch {
+    return [];
+  }
+}
+
+async function tabsGet(tabId: number): Promise<TabInfo | null> {
+  const { browserApi, chromeApi } = extNs();
+  try {
+    return await extCall<TabInfo | null>(
+      browserApi?.tabs?.get && ((id: unknown) => browserApi.tabs.get(id)),
+      chromeApi?.tabs?.get && ((id: unknown, cb: unknown) => chromeApi.tabs.get(id, cb)),
+      tabId,
+    );
+  } catch {
+    return null;
+  }
+}
+
+async function tabsSend(tabId: number, message: unknown): Promise<unknown> {
+  const { browserApi, chromeApi } = extNs();
+  return extCall<unknown>(
+    browserApi?.tabs?.sendMessage && ((id: unknown, m: unknown) => browserApi.tabs.sendMessage(id, m)),
+    chromeApi?.tabs?.sendMessage &&
+      ((id: unknown, m: unknown, cb: unknown) => chromeApi.tabs.sendMessage(id, m, cb)),
+    tabId,
+    message,
+  );
+}
+
+function isHttpUrl(url: string | undefined): url is string {
+  if (!url) return false;
+  try {
+    const p = new URL(url).protocol;
+    return p === 'http:' || p === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Content-script helpers                                              */
+/* ------------------------------------------------------------------ */
+
+const CONTENT_JS = 'content.js';
+const CONTENT_CSS = 'content.css';
+
+/** Unwrap the content script's {ok,value} envelope (tolerates raw payloads). */
+function unwrapContent(response: unknown, what: string): unknown {
+  if (response !== null && typeof response === 'object' && 'ok' in (response as object)) {
+    const env = response as { ok?: unknown; value?: unknown; error?: unknown };
+    if (env.ok === false) {
+      throw new Error(typeof env.error === 'string' && env.error ? env.error : `${what} failed.`);
+    }
+    return env.value;
+  }
+  return response;
+}
+
+async function contentCall(tabId: number, message: Record<string, unknown>): Promise<unknown> {
+  let response: unknown;
+  try {
+    response = await tabsSend(tabId, message);
+  } catch {
+    throw new Error('Cannot reach this page. Reload the tab and try again.');
+  }
+  if (response === undefined || response === null) {
+    throw new Error('The page did not answer. Reload the tab and try again.');
+  }
+  return unwrapContent(response, String(message.type ?? 'content request'));
+}
+
+async function ensureContentScript(tabId: number): Promise<TabInfo> {
+  const tab = await tabsGet(tabId);
+  if (!tab) throw new Error(`Tab ${tabId} no longer exists.`);
+  if (!isHttpUrl(tab.url)) {
+    throw new Error('AI Website Modifier only runs on http(s) pages — not on browser or new-tab pages.');
+  }
+  try {
+    await contentCall(tabId, { type: 'AWM_PING' });
+    return tab;
+  } catch {
+    /* not injected yet — fall through */
+  }
+  const { browserApi, chromeApi } = extNs();
+  const scripting = browserApi?.scripting ?? chromeApi?.scripting;
+  if (!scripting) throw new Error('Cannot inject into this page (scripting API unavailable).');
+  try {
+    if (typeof scripting.executeScript === 'function') {
+      await scripting.executeScript({ target: { tabId }, files: [CONTENT_JS] });
+    }
+    if (typeof scripting.insertCSS === 'function') {
+      await scripting.insertCSS({ target: { tabId }, files: [CONTENT_CSS] });
+    }
+  } catch {
+    throw new Error('Cannot access this page. Some pages (web stores, other extensions) block content scripts.');
+  }
+  try {
+    await contentCall(tabId, { type: 'AWM_PING' });
+  } catch {
+    throw new Error('Content script did not respond after injection. Reload the tab and try again.');
+  }
+  return tab;
+}
+
+/** Ask every http(s) tab to re-read its own rules (no "tabs" permission needed). */
+async function broadcastRefresh(): Promise<void> {
+  const tabs = await tabsQuery({});
+  await Promise.all(
+    tabs.map(async (tab) => {
+      if (tab.id === undefined || !isHttpUrl(tab.url)) return;
+      try {
+        await tabsSend(tab.id, { type: 'AWM_REFRESH' });
+      } catch {
+        /* tab without content script — skip */
+      }
+    }),
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Settings + endpoint sync                                            */
+/* ------------------------------------------------------------------ */
+
+/** Mirror the v1 endpoint URLs into the provider layer's endpoint store. */
+async function syncProviderEndpoints(s?: ReStyleSettings): Promise<void> {
+  try {
+    const v1 = s ?? (await loadSettings());
+    const a = v1.aiModel;
+    await Promise.all([
+      setProviderBaseUrl('custom-openai', a.customBaseUrl || ''),
+      setProviderBaseUrl('azure-openai', a.azureBaseUrl || ''),
+      setProviderBaseUrl('ollama', a.ollamaBaseUrl || ''),
+      setProviderBaseUrl('lmstudio', a.lmStudioBaseUrl || ''),
+    ]);
+  } catch {
+    /* settings unreachable — provider defaults still apply */
+  }
+}
+
+function fixModeFor(mode: AiMode): FixMode {
+  return mode === 'cloud' ? 'cloud' : mode === 'local' ? 'local' : 'auto';
+}
+
+function preferredProviders(order: string[]): ProviderId[] {
+  const valid = new Set<string>(PROVIDER_IDS);
+  return order.filter((p): p is ProviderId => valid.has(p));
+}
+
+/** Resolve which local model id to request, honoring the built-in AI pref. */
+function resolveLocalModelId(v1: ReStyleSettings): string | undefined {
+  const builtin = v1.aiModel.builtinAI;
+  if (builtin === 'nano') return 'chrome-nano';
+  const current = v1.aiModel.localModelId;
+  if (builtin === 'off' && current === 'chrome-nano') {
+    const tier = detectRamTier();
+    const fallback = recommendModels(tier).find((m) => m.backend !== 'chrome-nano');
+    return fallback?.id;
+  }
+  return getModelInfo(current) ? current : undefined;
+}
+
+function sourceLabel(source: AiProviderId, model: string): string {
+  if (source === 'local') return `On-device model · ${model}`;
+  if (source === 'chrome-ai') return `Chrome built-in AI · ${model}`;
+  const label = (PROVIDER_LABELS as Record<string, string>)[source] ?? source;
+  return `${label} · ${model}`;
+}
+/* ------------------------------------------------------------------ */
+/* Adblock stats                                                       */
+/* ------------------------------------------------------------------ */
+
+interface BlockerStats {
+  blockedRequests: number;
+  blockedTrackers: number;
+  cosmeticHides: number;
+  since: number;
+}
+
+const STATS_KEY = 'restyle:adblock:stats';
+
+function emptyStats(): BlockerStats {
+  return { blockedRequests: 0, blockedTrackers: 0, cosmeticHides: 0, since: Date.now() };
+}
+
+async function readStats(): Promise<BlockerStats> {
+  try {
+    const s = await store.get<BlockerStats>(STATS_KEY, emptyStats());
+    if (typeof s.blockedRequests !== 'number') return emptyStats();
+    return s;
+  } catch {
+    return emptyStats();
+  }
+}
+
+async function bumpStats(patch: Partial<BlockerStats>): Promise<BlockerStats> {
+  try {
+    return await store.update<BlockerStats>(STATS_KEY, emptyStats(), (prev) => ({
+      blockedRequests: prev.blockedRequests + (patch.blockedRequests ?? 0),
+      blockedTrackers: prev.blockedTrackers + (patch.blockedTrackers ?? 0),
+      cosmeticHides: prev.cosmeticHides + (patch.cosmeticHides ?? 0),
+      since: prev.since || Date.now(),
+    }));
+  } catch {
+    return emptyStats();
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Generation                                                          */
+/* ------------------------------------------------------------------ */
+
+/** Critical selectors probed live so the safety gate knows what exists. */
+const CRITICAL_PROBE_SELECTORS = [
+  'input[type="password"]',
+  'form[action*="login" i]',
+  'form[action*="signin" i]',
+  'form[action*="register" i]',
+  'a[href*="login" i]',
+  'button[name*="login" i]',
+  'form[action*="checkout" i]',
+  'a[href*="checkout" i]',
+  'a[href*="cart" i]',
+  'button[name*="checkout" i]',
+  'input[name*="card_number" i]',
+  '[class*="add-to-cart" i]',
+  'video',
+  'audio',
+  '.video-player',
+  '.html5-video-player',
+  '[class*="player-controls" i]',
+  'form[action*="consent" i]',
+  '[id*="cookie-consent" i]',
+  '[class*="cookie-banner" i]',
+];
+
+type PopupSeverity = 'info' | 'warn' | 'blocked';
+
+interface PopupWarning {
+  reason: string;
+  severity: PopupSeverity;
+}
+
+function severityForFlag(flag: string): PopupSeverity {
+  if (flag.startsWith('[BLOCKED]')) return 'blocked';
+  if (flag.startsWith('[REPAIR]') || flag.startsWith('[AUTOFIX]') || flag.startsWith('[EMPTY]')) {
+    return 'info';
+  }
+  return 'warn';
+}
+
+async function captureTabScreenshot(
+  windowId: number | undefined,
+  format: 'png' | 'jpeg',
+  quality: number,
+): Promise<string | null> {
+  const { browserApi, chromeApi } = extNs();
+  const capture = browserApi?.tabs?.captureVisibleTab ?? chromeApi?.tabs?.captureVisibleTab;
+  if (typeof capture !== 'function') return null;
+  const options: Record<string, unknown> =
+    format === 'jpeg' ? { format, quality: Math.max(1, Math.min(100, Math.round(quality))) } : { format };
+  try {
+    if (browserApi?.tabs?.captureVisibleTab) {
+      const url = (await browserApi.tabs.captureVisibleTab(windowId, options)) as unknown;
+      return typeof url === 'string' && url.startsWith('data:image/') ? url : null;
+    }
+    const url = await new Promise<unknown>((resolve) => {
+      try {
+        chromeApi.tabs.captureVisibleTab(windowId, options, (result: unknown) => resolve(result));
+      } catch {
+        resolve(null);
+      }
+    });
+    return typeof url === 'string' && url.startsWith('data:image/') ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+interface GenerateArgs {
+  prompt: string;
+  mode: 'page' | 'element';
+  site?: string;
+  selector?: string;
+  tabId: number;
+}
+
+async function handleGenerate(args: GenerateArgs): Promise<Record<string, unknown>> {
+  const prompt = (args.prompt ?? '').trim();
+  if (!prompt) throw new Error('Describe the change first.');
+  if (typeof args.tabId !== 'number') throw new Error('No target tab.');
+  const tab = await ensureContentScript(args.tabId);
+  const pageUrl = tab.url as string;
+  const site = siteKeyForUrl(pageUrl) ?? args.site?.trim() ?? '';
+  if (!site) throw new Error('Cannot determine the site for this tab.');
+
+  const snapshot = (await contentCall(args.tabId, {
+    type: 'AWM_SNAPSHOT',
+    maxChars: 60000,
+  })) as { html?: unknown } | null;
+  const html = typeof snapshot?.html === 'string' ? snapshot.html : '';
+  if (!html) throw new Error('Could not read this page. Reload the tab and try again.');
+
+  const screenshot = await captureTabScreenshot(tab.windowId, 'jpeg', 70);
+
+  let presentSelectors: string[] = [];
+  try {
+    const outcomes = (await contentCall(args.tabId, {
+      type: 'AWM_PROBE',
+      selectors: CRITICAL_PROBE_SELECTORS,
+    })) as Array<{ selector?: unknown; status?: unknown }> | null;
+    if (Array.isArray(outcomes)) {
+      presentSelectors = outcomes
+        .filter((o) => o.status === 'ok' && typeof o.selector === 'string')
+        .map((o) => o.selector as string)
+        .slice(0, 60);
+    }
+  } catch {
+    /* probe failed — the static gate still runs on snapshot selectors */
+  }
+
+  const v1 = await loadSettings();
+  await syncProviderEndpoints(v1);
+  const targetSelector =
+    args.mode === 'element' && args.selector?.trim() ? args.selector.trim() : undefined;
+  let fix;
+  try {
+    fix = await generateFix(
+      {
+        prompt,
+        domSnapshot: html,
+        ...(screenshot ? { screenshotBase64: screenshot } : {}),
+        ...(targetSelector ? { targetSelector } : {}),
+        site,
+        ...(presentSelectors.length > 0 ? { presentSelectors } : {}),
+      },
+      {
+        mode: fixModeFor(v1.aiModel.mode),
+        preferredOrder: preferredProviders(v1.aiModel.preferredOrder),
+        ...(resolveLocalModelId(v1) ? { localModelId: resolveLocalModelId(v1) as string } : {}),
+        cloudFallback: v1.aiModel.cloudFallback,
+        temperature: v1.aiModel.temperature,
+        maxTokens: v1.aiModel.maxTokens,
+      },
+    );
+  } catch (err) {
+    if (err instanceof FixError) throw new Error(err.message);
+    throw new Error(err instanceof Error ? err.message : String(err));
+  }
+
+  // JS is NEVER auto-applied: CSS-only execution keeps every fix safe.
+  // Withheld JS is disclosed, never silently dropped.
+  const warnings: PopupWarning[] = [
+    ...fix.riskFlags.map((reason) => ({ reason, severity: severityForFlag(reason) })),
+    ...fix.warnings.map((reason) => ({ reason, severity: 'info' as PopupSeverity })),
+  ];
+  if (fix.js && fix.js.trim()) {
+    warnings.push({
+      reason:
+        'The AI also suggested JavaScript, which was withheld: this extension applies CSS only, so pages cannot break or leak data.',
+      severity: 'info',
+    });
+  }
+  if (fix.fallbackOffer && fix.weakLocal) {
+    const names = fix.fallbackOffer.providersReady.join(', ');
+    warnings.push({
+      reason:
+        names.length > 0
+          ? `The on-device model struggled with this prompt — cloud (${names}) is ready as fallback.`
+          : 'The on-device model struggled with this prompt — add a cloud API key in settings for harder prompts.',
+      severity: 'info',
+    });
+  }
+  return {
+    css: fix.css,
+    js: '',
+    warnings,
+    risk: {
+      level: fix.report.level,
+      summary: fix.report.summary,
+      warnings: fix.report.warnings,
+      autofixApplied: fix.report.autofixApplied,
+    },
+    explanation: fix.explanation,
+    model: sourceLabel(fix.source, fix.model),
+    blocked: fix.blocked,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Save / undo / versions / site state                                 */
+/* ------------------------------------------------------------------ */
+
+const SITE_LAYER_ID = 'awm-layer-site';
+
+function saveLabel(prompt: string, mode: string, selector?: string): string {
+  const base = prompt.trim().slice(0, 60) || 'AI style';
+  if (mode === 'element' && selector?.trim()) {
+    return `${base} — ${selector.trim().slice(0, 40)}`;
+  }
+  return base;
+}
+
+async function postSaveSafetyCheck(site: string, tabId: number, tabUrl: string): Promise<void> {
+  try {
+    const result = (await contentCall(tabId, { type: 'AWM_SAFETY_CHECK' })) as {
+      broken?: unknown;
+      findings?: unknown;
+    } | null;
+    if (!result || result.broken !== true || !Array.isArray(result.findings)) return;
+    const broken = (result.findings as BreakageFinding[]).filter((f) => f.severity === 'broken');
+    if (broken.length === 0) return;
+    const domain = await loadDomainRules(site);
+    const plan = planAutofix(broken, domain, tabUrl);
+    const mutating = plan.actions.filter((a) => a.type !== 'report-only');
+    if (mutating.length === 0) return;
+    await applyAutofixPlan(site, plan);
+    await broadcastRefresh();
+  } catch {
+    /* safety re-check is best-effort — the save itself already succeeded */
+  }
+}
+
+interface SaveArgs {
+  site: string;
+  tabId: number;
+  prompt: string;
+  mode: 'page' | 'element';
+  selector?: string;
+  css: string;
+  js: string;
+}
+
+async function handleSave(args: SaveArgs): Promise<Record<string, unknown>> {
+  const site = tryCanonicalSiteKey(args.site ?? '');
+  if (!site) throw new Error(`Invalid site: "${args.site ?? ''}"`);
+  const css = (args.css ?? '').trim();
+  if (!css) throw new Error('Nothing to save — generate a style first.');
+  const clean = sanitizeCSS(css);
+  if (!clean.ok) {
+    throw new Error(`This CSS failed the safety scan (${clean.blocked.join(', ') || 'rejected'}).`);
+  }
+  const label = saveLabel(args.prompt ?? '', args.mode, args.selector);
+  await upsertRule(site, { id: SITE_LAYER_ID, name: label, pathPattern: '*', css: clean.css });
+  const version = await pushVersion(site, label, 'ai-apply');
+  void pushDomainBestEffort(site);
+  await broadcastRefresh();
+  if (typeof args.tabId === 'number') {
+    const tab = await tabsGet(args.tabId);
+    if (tab && isHttpUrl(tab.url) && siteKeyForUrl(tab.url) === site) {
+      await postSaveSafetyCheck(site, args.tabId, tab.url);
+    }
+  }
+  return {
+    id: version.id,
+    createdAt: version.createdAt,
+    label: version.label,
+    scope: args.mode,
+    ...(args.selector ? { selector: args.selector } : {}),
+    cssLength: clean.css.length,
+  };
+}
+
+async function handleUndo(site: string): Promise<{ restored: boolean }> {
+  const key = tryCanonicalSiteKey(site ?? '');
+  if (!key) throw new Error(`Invalid site: "${site ?? ''}"`);
+  const entries = await listVersions(key);
+  if (entries.length >= 2 && entries[1]) {
+    await restoreVersion(key, entries[1].id);
+    await broadcastRefresh();
+    return { restored: true };
+  }
+  const rules = await listRules(key);
+  for (const rule of rules) {
+    if (rule.id.startsWith('awm-layer-')) {
+      try {
+        const { deleteRule: drop } = await import('../storage/rules.js');
+        await drop(key, rule.id);
+      } catch {
+        /* keep clearing the rest */
+      }
+    }
+  }
+  await broadcastRefresh();
+  return { restored: false };
+}
+
+async function handleVersionsList(site: string): Promise<Record<string, unknown>[]> {
+  const key = tryCanonicalSiteKey(site ?? '');
+  if (!key) throw new Error(`Invalid site: "${site ?? ''}"`);
+  const entries = await listVersions(key);
+  return entries.map((e) => ({
+    id: e.id,
+    createdAt: e.createdAt,
+    label: e.label,
+    scope: 'page',
+    cssLength: e.cssBytes,
+  }));
+}
+
+async function handleVersionRestore(site: string, versionId: string): Promise<void> {
+  const key = tryCanonicalSiteKey(site ?? '');
+  if (!key) throw new Error(`Invalid site: "${site ?? ''}"`);
+  if (!versionId) throw new Error('No version selected.');
+  await restoreVersion(key, versionId);
+  await broadcastRefresh();
+}
+
+async function getSiteState(site: string): Promise<{ enabled: boolean; hasActiveStyle: boolean }> {
+  const key = tryCanonicalSiteKey(site ?? '');
+  if (!key) throw new Error(`Invalid site: "${site ?? ''}"`);
+  const v1 = await loadSettings();
+  const enabled = effectiveRestyleEnabled(v1, key);
+  let hasActiveStyle = false;
+  try {
+    const rules = await loadDomainRules(key);
+    hasActiveStyle = resolveCss(rules, `https://${key}/`).trim().length > 0;
+  } catch {
+    hasActiveStyle = false;
+  }
+  return { enabled, hasActiveStyle };
+}
+
+async function setSiteState(
+  site: string,
+  enabled: boolean,
+): Promise<{ enabled: boolean; hasActiveStyle: boolean }> {
+  const key = tryCanonicalSiteKey(site ?? '');
+  if (!key) throw new Error(`Invalid site: "${site ?? ''}"`);
+  const v1 = await loadSettings();
+  const found = v1.perSite.sites.find((e) => e.host.toLowerCase() === key.toLowerCase());
+  if (found) {
+    found.restyleEnabled = enabled;
+  } else {
+    v1.perSite.sites.push({ host: key, restyleEnabled: enabled, autoHeal: true, adBlock: true, note: '' });
+  }
+  await saveSettings(v1);
+  await broadcastRefresh();
+  return getSiteState(key);
+}
+
+/* ------------------------------------------------------------------ */
+/* Shared designs + auth + reports                                     */
+/* ------------------------------------------------------------------ */
+
+async function handleSharedTop(site: string, limit: number): Promise<Record<string, unknown>[]> {
+  const key = tryCanonicalSiteKey(site ?? '') ?? '';
+  const found = await searchPublicMods('', key);
+  if (!found.ok) return [];
+  return found.mods.slice(0, Math.max(1, Math.min(10, limit || 3))).map((m) => ({
+    id: m.id,
+    title: m.title,
+    author: m.author,
+    installs: m.installs,
+    description: m.prompt ? m.prompt.slice(0, 200) : m.title,
+    css: m.css,
+  }));
+}
+
+async function handleSharedApply(site: string, designId: string): Promise<void> {
+  const key = tryCanonicalSiteKey(site ?? '');
+  if (!key) throw new Error(`Invalid site: "${site ?? ''}"`);
+  const mod = await getPublicModById(designId ?? '');
+  if (!mod) throw new Error('That shared design is no longer available.');
+  const clean = sanitizeCSS(mod.css, { externalUrls: 'block' });
+  if (!clean.ok) {
+    throw new Error(
+      `This shared design failed the safety scan (${clean.blocked.join(', ') || 'rejected'}) and was not applied.`,
+    );
+  }
+  const label = `Shared: ${mod.title.slice(0, 50)}`;
+  await upsertRule(key, { id: SITE_LAYER_ID, name: label, pathPattern: '*', css: clean.css });
+  await pushVersion(key, label, 'import');
+  await broadcastRefresh();
+  await registerInstall(mod.id).catch(() => null);
+}
+
+/** Mirrors options/storage.ts CLOUD_SESSION_KEY (options/storage pulls React, so no import). */
+const CLOUD_SESSION_KEY = 'restyle:account:session';
+
+async function handleAuthStatus(): Promise<{ signedIn: boolean; email?: string }> {
+  try {
+    const session = await store.get<{
+      accessToken?: unknown;
+      userEmail?: unknown;
+    } | null>(CLOUD_SESSION_KEY, null);
+    if (session && typeof session.accessToken === 'string' && session.accessToken) {
+      return {
+        signedIn: true,
+        ...(typeof session.userEmail === 'string' && session.userEmail
+          ? { email: session.userEmail }
+          : {}),
+      };
+    }
+  } catch {
+    /* fall through to signed-out */
+  }
+  return { signedIn: false };
+}
+
+/* ------------------------------------------------------------------ */
+/* Heal wiring                                                         */
+/* ------------------------------------------------------------------ */
+
+interface ProbeOutcomeMsg {
+  selector?: unknown;
+  status?: unknown;
+  matchCount?: unknown;
+}
+
+function healCheckFromOutcomes(
+  url: string,
+  outcomes: ProbeOutcomeMsg[],
+): HealCheckResult | null {
+  const domain = domainOf(url);
+  if (!domain) return null;
+  const totalSelectors = outcomes.length;
+  const mismatched = outcomes
+    .filter((o) => o.status === 'missing' && typeof o.selector === 'string')
+    .map((o) => o.selector as string);
+  const matchedSelectors = totalSelectors - mismatched.length;
+  const ratio = totalSelectors === 0 ? 0 : mismatched.length / totalSelectors;
+  return {
+    url,
+    domain,
+    totalSelectors,
+    matchedSelectors,
+    mismatchedSelectors: mismatched.slice(0, 50),
+    mismatchRatio: ratio,
+    broken: totalSelectors >= BROKEN_MIN_SELECTORS && ratio >= BROKEN_RATIO_THRESHOLD,
+    checkedAt: Date.now(),
+  };
+}
+
+async function findTabByUrl(url: string): Promise<TabInfo | null> {
+  const tabs = await tabsQuery({});
+  return tabs.find((t) => t.url === url) ?? null;
+}
+
+/** AI regeneration for the heal runner: fresh snapshot + original CSS context. */
+async function healRegenerate(args: {
+  url: string;
+  domain: string;
+  oldCss: string;
+  mismatchedSelectors: string[];
+  note?: string;
+}): Promise<{ css: string; label: string }> {
+  const tab = await findTabByUrl(args.url);
+  if (!tab || tab.id === undefined) {
+    throw new Error('The broken page is no longer open.');
+  }
+  await ensureContentScript(tab.id);
+  const snapshot = (await contentCall(tab.id, {
+    type: 'AWM_SNAPSHOT',
+    maxChars: 30000,
+  })) as { html?: unknown } | null;
+  const html = typeof snapshot?.html === 'string' ? snapshot.html : '';
+  if (!html) throw new Error('Could not re-read the page for healing.');
+  const screenshot = await captureTabScreenshot(tab.windowId, 'jpeg', 70);
+  const v1 = await loadSettings();
+  await syncProviderEndpoints(v1);
+  const stale = args.mismatchedSelectors.slice(0, 20).join(', ');
+  const prompt =
+    `Regenerate broken site styles. The CSS below stopped matching after a site update.` +
+    (stale ? ` Stale selectors: ${stale}.` : '') +
+    (args.note?.trim() ? ` User note: ${args.note.trim()}.` : '') +
+    ` Rewrite the CSS to achieve the same look on the CURRENT page (selectors verified via the snapshot).` +
+    `\n\nORIGINAL CSS:\n${args.oldCss.slice(0, 8000)}`;
+  let fix;
+  try {
+    fix = await generateFix(
+      {
+        prompt,
+        domSnapshot: html,
+        ...(screenshot ? { screenshotBase64: screenshot } : {}),
+        site: args.domain,
+      },
+      {
+        mode: fixModeFor(v1.aiModel.mode),
+        preferredOrder: preferredProviders(v1.aiModel.preferredOrder),
+        ...(resolveLocalModelId(v1) ? { localModelId: resolveLocalModelId(v1) as string } : {}),
+        cloudFallback: v1.aiModel.cloudFallback,
+        temperature: v1.aiModel.temperature,
+        maxTokens: v1.aiModel.maxTokens,
+      },
+    );
+  } catch (err) {
+    if (err instanceof FixError) throw new Error(err.message);
+    throw new Error(err instanceof Error ? err.message : String(err));
+  }
+  if (!fix.css.trim()) throw new Error('The AI could not regenerate working styles for this page.');
+  return { css: fix.css, label: 'Auto-healed style' };
+}
+
+async function handleHealReport(url: string, outcomes: unknown): Promise<void> {
+  if (!isHttpUrl(url) || !Array.isArray(outcomes)) return;
+  const check = healCheckFromOutcomes(url, outcomes as ProbeOutcomeMsg[]);
+  if (!check) return;
+  const outcome = await maybeHeal(check);
+  if (outcome.status === 'healed') {
+    await broadcastRefresh();
+    // Verify the healed CSS did not break critical elements.
+    try {
+      const tab = await findTabByUrl(url);
+      if (tab?.id !== undefined) {
+        const result = (await contentCall(tab.id, { type: 'AWM_SAFETY_CHECK' })) as {
+          broken?: unknown;
+          findings?: unknown;
+        } | null;
+        if (result?.broken === true && Array.isArray(result.findings)) {
+          const broken = (result.findings as BreakageFinding[]).filter(
+            (f) => f.severity === 'broken',
+          );
+          if (broken.length > 0) {
+            const domain = await loadDomainRules(check.domain);
+            const plan = planAutofix(broken, domain, url);
+            if (plan.actions.some((a) => a.type !== 'report-only')) {
+              await applyAutofixPlan(check.domain, plan);
+              await broadcastRefresh();
+            }
+          }
+        }
+      }
+    } catch {
+      /* post-heal verification is best-effort */
+    }
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* RESTYLE_* compatibility shim (options pages)                        */
+/* ------------------------------------------------------------------ */
+
+async function storageGetAll(): Promise<Record<string, unknown>> {
+  const { browserApi, chromeApi } = extNs();
+  try {
+    if (browserApi?.storage?.local?.get) {
+      return (await browserApi.storage.local.get(null)) as Record<string, unknown>;
+    }
+    const get = chromeApi?.storage?.local?.get;
+    if (typeof get === 'function') {
+      return await new Promise<Record<string, unknown>>((resolve) => {
+        try {
+          const maybe = get.call(chromeApi.storage.local, null, (result: unknown) => {
+            resolve((result as Record<string, unknown>) ?? {});
+          });
+          if (maybe && typeof (maybe as Promise<unknown>).then === 'function') {
+            (maybe as Promise<Record<string, unknown>>).then(
+              (r) => resolve(r ?? {}),
+              () => resolve({}),
+            );
+          }
+        } catch {
+          resolve({});
+        }
+      });
+    }
+  } catch {
+    /* fall through */
+  }
+  return {};
+}
+
+async function handleRestyleListStyles(): Promise<{ styles: Record<string, unknown>[] }> {
+  const all = await storageGetAll();
+  const out: Record<string, unknown>[] = [];
+  for (const [key, value] of Object.entries(all)) {
+    if (!key.startsWith('restyle:rules:')) continue;
+    const domain = key.slice('restyle:rules:'.length);
+    if (!domain || domain === '*') continue;
+    const rec = value as { rules?: Array<Record<string, unknown>> } | null;
+    if (!rec || !Array.isArray(rec.rules)) continue;
+    for (const r of rec.rules) {
+      out.push({
+        id: `${domain}:${String(r.id ?? '')}`,
+        name: String(r.name ?? domain),
+        prompt: '',
+        css: String(r.css ?? ''),
+        selector: String(r.pathPattern ?? '*'),
+        pageUrl: `https://${domain}`,
+        createdAt: typeof r.createdAt === 'number' ? r.createdAt : 0,
+        updatedAt: typeof r.updatedAt === 'number' ? r.updatedAt : 0,
+      });
+    }
+  }
+  out.sort((a, b) => (b.updatedAt as number) - (a.updatedAt as number));
+  return { styles: out };
+}
+
+async function handleRestyleSaveStyle(input: {
+  name?: unknown;
+  prompt?: unknown;
+  css?: unknown;
+  selector?: unknown;
+  pageUrl?: unknown;
+}): Promise<{ ok: boolean; style?: Record<string, unknown>; error?: string }> {
+  const css = typeof input.css === 'string' ? input.css.trim() : '';
+  const name = typeof input.name === 'string' && input.name.trim() ? input.name.trim() : 'Saved style';
+  const pageUrl = typeof input.pageUrl === 'string' ? input.pageUrl : '';
+  const domain = domainOf(pageUrl);
+  if (!css) return { ok: false, error: 'Nothing to save.' };
+  if (!domain) return { ok: false, error: 'Cannot determine the site for this style.' };
+  const clean = sanitizeCSS(css);
+  if (!clean.ok) return { ok: false, error: 'This CSS failed the safety scan.' };
+  const rule = await upsertRule(domain, { name, pathPattern: '*', css: clean.css });
+  await pushVersion(domain, name, 'manual');
+  await broadcastRefresh();
+  return {
+    ok: true,
+    style: {
+      id: `${domain}:${rule.id}`,
+      name: rule.name,
+      prompt: typeof input.prompt === 'string' ? input.prompt : '',
+      css: rule.css,
+      selector: '*',
+      pageUrl: `https://${domain}`,
+      createdAt: rule.createdAt,
+      updatedAt: rule.updatedAt,
+    },
+  };
+}
+
+async function handleRestyleDeleteSaved(id: unknown): Promise<{ ok: boolean }> {
+  if (typeof id !== 'string' || !id.includes(':')) return { ok: false };
+  const sep = id.lastIndexOf(':');
+  const domain = id.slice(0, sep);
+  const ruleId = id.slice(sep + 1);
+  if (!domain || !ruleId) return { ok: false };
+  const removed = await deleteRule(domain, ruleId);
+  if (removed) await broadcastRefresh();
+  return { ok: removed };
+}
+/* ------------------------------------------------------------------ */
+/* Dashboard listing                                                   */
+/* ------------------------------------------------------------------ */
+
+interface DashboardSiteRow {
+  domain: string;
+  ruleCount: number;
+  versionCount: number;
+  enabled: boolean;
+  updatedAt: number;
+}
+
+async function handleDashboardList(): Promise<DashboardSiteRow[]> {
+  const v1 = await loadSettings().catch(() => null);
+  const all = await storageGetAll();
+  const rows: DashboardSiteRow[] = [];
+  for (const [key, value] of Object.entries(all)) {
+    if (!key.startsWith('restyle:rules:')) continue;
+    const domain = key.slice('restyle:rules:'.length);
+    if (!domain || domain === '*') continue;
+    const rec = value as {
+      rules?: Array<unknown>;
+      updatedAt?: unknown;
+    } | null;
+    if (!rec || !Array.isArray(rec.rules)) continue;
+    let versionCount = 0;
+    try {
+      versionCount = (await listVersions(domain)).length;
+    } catch {
+      versionCount = 0;
+    }
+    rows.push({
+      domain,
+      ruleCount: rec.rules.length,
+      versionCount,
+      enabled: v1 ? effectiveRestyleEnabled(v1, domain) : true,
+      updatedAt: typeof rec.updatedAt === 'number' ? rec.updatedAt : 0,
+    });
+  }
+  rows.sort((a, b) => b.updatedAt - a.updatedAt);
+  return rows;
+}
+
+/* ------------------------------------------------------------------ */
+/* Message router                                                      */
+/* ------------------------------------------------------------------ */
+
+interface MessageSender {
+  tab?: TabInfo;
+}
+
+type InboundMsg = Record<string, unknown> & { type?: unknown; kind?: unknown };
+
+async function routeMessage(message: unknown, sender: MessageSender): Promise<unknown> {
+  if (!message || typeof message !== 'object') return undefined;
+  const msg = message as InboundMsg;
+  // Legacy protocol from stale pre-update tabs — nothing to do.
+  if (typeof msg.kind === 'string') return undefined;
+  if (typeof msg.type !== 'string') return undefined;
+  const type = msg.type;
+
+  // Popup -> background (AWM_*).
+  switch (type) {
+    case 'AWM_GENERATE':
+      return handleGenerate({
+        prompt: String(msg.prompt ?? ''),
+        mode: msg.mode === 'element' ? 'element' : 'page',
+        ...(typeof msg.site === 'string' ? { site: msg.site } : {}),
+        ...(typeof msg.selector === 'string' ? { selector: msg.selector } : {}),
+        tabId: msg.tabId as number,
+      });
+    case 'AWM_PREVIEW_SET': {
+      if (typeof msg.tabId !== 'number') throw new Error('No target tab.');
+      await ensureContentScript(msg.tabId);
+      return contentCall(msg.tabId, {
+        type: 'AWM_PREVIEW_SET',
+        css: String(msg.css ?? ''),
+        js: typeof msg.js === 'string' ? msg.js : '',
+      });
+    }
+    case 'AWM_PREVIEW_CLEAR': {
+      if (typeof msg.tabId !== 'number') throw new Error('No target tab.');
+      await ensureContentScript(msg.tabId);
+      return contentCall(msg.tabId, { type: 'AWM_CLEAR_PREVIEW' });
+    }
+    case 'AWM_SAVE':
+      return handleSave({
+        site: String(msg.site ?? ''),
+        tabId: msg.tabId as number,
+        prompt: String(msg.prompt ?? ''),
+        mode: msg.mode === 'element' ? 'element' : 'page',
+        ...(typeof msg.selector === 'string' ? { selector: msg.selector } : {}),
+        css: String(msg.css ?? ''),
+        js: typeof msg.js === 'string' ? msg.js : '',
+      });
+    case 'AWM_UNDO':
+      return handleUndo(String(msg.site ?? ''));
+    case 'AWM_VERSIONS_LIST':
+      return handleVersionsList(String(msg.site ?? ''));
+    case 'AWM_VERSION_RESTORE':
+      await handleVersionRestore(String(msg.site ?? ''), String(msg.versionId ?? ''));
+      return { restored: true };
+    case 'AWM_SITE_GET':
+      return getSiteState(String(msg.site ?? ''));
+    case 'AWM_SITE_SET':
+      return setSiteState(String(msg.site ?? ''), msg.enabled !== false);
+    case 'AWM_SHARED_TOP':
+      return handleSharedTop(
+        String(msg.site ?? ''),
+        typeof msg.limit === 'number' ? msg.limit : 3,
+      );
+    case 'AWM_SHARED_APPLY':
+      await handleSharedApply(String(msg.site ?? ''), String(msg.designId ?? ''));
+      return { applied: true };
+    case 'AWM_AUTH_STATUS':
+      return handleAuthStatus();
+    case 'AWM_REPORT': {
+      const outcome = await healFromReport({
+        url: String(msg.url ?? ''),
+        ...(typeof msg.description === 'string' && msg.description.trim()
+          ? { note: msg.description.trim() }
+          : {}),
+      });
+      if (outcome.status === 'healed') await broadcastRefresh();
+      return outcome;
+    }
+    case 'AWM_HEAL_PROPOSALS': {
+      const all = await listProposals();
+      const site = typeof msg.site === 'string' ? tryCanonicalSiteKey(msg.site) : undefined;
+      return site ? all.filter((p) => p.domain === site) : all;
+    }
+    case 'AWM_HEAL_APPROVE': {
+      const outcome = await approveProposal(String(msg.id ?? ''));
+      if (outcome.status === 'healed') await broadcastRefresh();
+      return outcome;
+    }
+    case 'AWM_HEAL_DISMISS':
+      return { dismissed: await dismissProposal(String(msg.id ?? '')) };
+    case 'AWM_SYNC_NOW': {
+      const summary = await syncNow();
+      if (summary.pulled.length > 0) await broadcastRefresh();
+      return summary;
+    }
+    case 'AWM_SYNC_STATE': {
+      const [state, last] = await Promise.all([getSyncState(), getLastSync()]);
+      return { state, last };
+    }
+    case 'AWM_DASHBOARD_LIST':
+      return handleDashboardList();
+    // Content -> background (AWM_* outbound).
+    case 'AWM_CAPTURE_SCREENSHOT': {
+      const format = msg.format === 'jpeg' ? 'jpeg' : 'png';
+      const quality = typeof msg.quality === 'number' ? msg.quality : 92;
+      const dataUrl = await captureTabScreenshot(sender.tab?.windowId, format, quality);
+      if (!dataUrl) throw new Error('Screenshot capture failed for this tab.');
+      return { dataUrl };
+    }
+    case 'AWM_PICKED': {
+      const r = msg.result as Record<string, unknown> | undefined;
+      if (!r || typeof r !== 'object') throw new Error('Invalid pick result.');
+      const selector =
+        (typeof r.generalized === 'string' && r.generalized) ||
+        (typeof r.selector === 'string' && r.selector) ||
+        '';
+      if (!selector) throw new Error('The picked element has no usable selector.');
+      const tag = typeof r.tag === 'string' ? r.tag : 'element';
+      const text = typeof r.text === 'string' ? r.text : '';
+      await store.set('awm_pending_target', {
+        selector,
+        label: text ? `${tag} — “${text.slice(0, 60)}”` : tag,
+        ...(typeof r.tag === 'string' ? { tag: r.tag } : {}),
+        ...(text ? { textSnippet: text.slice(0, 200) } : {}),
+        pickedAt: Date.now(),
+        ...(typeof r.url === 'string' ? { url: r.url } : {}),
+      });
+      return { stored: true };
+    }
+    case 'AWM_HEAL_REPORT':
+      await handleHealReport(String(msg.url ?? ''), msg.outcomes);
+      return { received: true };
+    case 'AWM_CONTENT_ERROR':
+      try {
+        console.warn(
+          `[awm] content error (${String(msg.where ?? 'unknown')}): ${String(msg.message ?? '')}`,
+        );
+      } catch {
+        /* ignore */
+      }
+      return { logged: true };
+    default:
+      break;
+  }
+
+  // Adblock engine dispatcher.
+  if (type.startsWith('adblock:')) {
+    return handleAdblockMessage(msg as unknown as AdblockMessage);
+  }
+
+  // Options-page compatibility shim.
+  switch (type) {
+    case 'RESTYLE_LIST_STYLES':
+      return handleRestyleListStyles();
+    case 'RESTYLE_SAVE_STYLE':
+      return handleRestyleSaveStyle((msg.payload ?? {}) as Record<string, unknown>);
+    case 'RESTYLE_DELETE_SAVED': {
+      const payload = (msg.payload ?? {}) as Record<string, unknown>;
+      return handleRestyleDeleteSaved(payload.id);
+    }
+    case 'RESTYLE_GET_ADBLOCK_STATS':
+      return { stats: await readStats() };
+    default:
+      break;
+  }
+
+  throw new Error(`Unknown request: "${type}"`);
+}
+
+/* ------------------------------------------------------------------ */
+/* Badge                                                               */
+/* ------------------------------------------------------------------ */
+
+async function refreshBadge(tabId: number): Promise<void> {
+  try {
+    const { browserApi, chromeApi } = extNs();
+    const action = browserApi?.action ?? chromeApi?.action;
+    if (!action) return;
+    const setText = (text: string): void => {
+      try {
+        const done = action.setBadgeText({ text, tabId });
+        if (done && typeof done.catch === 'function') done.catch(() => undefined);
+      } catch {
+        /* ignore */
+      }
+    };
+    const tab = await tabsGet(tabId);
+    if (!tab || !isHttpUrl(tab.url)) {
+      setText('');
+      return;
+    }
+    const v1 = await loadSettings();
+    if (!v1.appearance.showPreviewBadge) {
+      setText('');
+      return;
+    }
+    const site = siteKeyForUrl(tab.url);
+    if (!site) {
+      setText('');
+      return;
+    }
+    const state = await getSiteState(site);
+    const text = state.hasActiveStyle ? (state.enabled ? 'ON' : 'OFF') : '';
+    setText(text);
+    if (text) {
+      try {
+        const done = action.setBadgeBackgroundColor({
+          color: state.enabled ? '#7c3ed6' : '#6b7280',
+          tabId,
+        });
+        if (done && typeof done.catch === 'function') done.catch(() => undefined);
+      } catch {
+        /* ignore */
+      }
+    }
+  } catch {
+    /* tab closed mid-refresh — nothing to do */
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Per-navigation flows: clutter, heal watch, DNR stats                */
+/* ------------------------------------------------------------------ */
+
+/** Recently counted (tab, rule) pairs so DNR sampling does not double-count. */
+const matchedSeen = new Set<string>();
+
+async function sampleDnrMatches(tabId: number): Promise<void> {
+  try {
+    const { browserApi, chromeApi } = extNs();
+    const dnr = browserApi?.declarativeNetRequest ?? chromeApi?.declarativeNetRequest;
+    const fn = dnr?.getMatchedRules;
+    if (typeof fn !== 'function') return;
+    const matches = (await fn.call(dnr, {
+      tabId,
+      minTimeStamp: Date.now() - 120000,
+    })) as Array<{ rule?: { ruleId?: unknown }; rulesetId?: unknown }> | null;
+    if (!Array.isArray(matches) || matches.length === 0) return;
+    if (matchedSeen.size > 5000) matchedSeen.clear();
+    let blocked = 0;
+    let trackers = 0;
+    for (const m of matches) {
+      const key = `${tabId}:${String(m.rulesetId ?? '')}:${String(m.rule?.ruleId ?? '')}`;
+      if (matchedSeen.has(key)) continue;
+      matchedSeen.add(key);
+      blocked++;
+      if (m.rulesetId === RULESET_IDS.trackers) trackers++;
+    }
+    if (blocked > 0) await bumpStats({ blockedRequests: blocked, blockedTrackers: trackers });
+  } catch {
+    /* DNR feedback unavailable — stats stay at cosmetic-only */
+  }
+}
+
+async function runClutterFlow(tabId: number, url: string): Promise<void> {
+  const effective = await effectiveBlockingFor(url);
+  if (!effective.cosmetic) return;
+  await ensureContentScript(tabId);
+  const hidden = (await contentCall(tabId, {
+    type: 'AWM_CLUTTER_RUN',
+    observe: true,
+  })) as { rules?: unknown; aiApplied?: unknown } | null;
+  const heuristicCount = Array.isArray(hidden?.rules) ? (hidden.rules as unknown[]).length : 0;
+  const storedCount = typeof hidden?.aiApplied === 'number' ? hidden.aiApplied : 0;
+  // Detector pass: high-confidence finds are validated, persisted, and hidden.
+  let detected = 0;
+  try {
+    const scan = (await contentCall(tabId, {
+      type: 'AWM_CLUTTER_SCAN',
+      minConfidence: 0.8,
+      maxDetections: 40,
+    })) as Array<{ selector?: unknown; confidence?: unknown }> | null;
+    if (Array.isArray(scan) && scan.length > 0) {
+      const host = domainOf(url);
+      const selectors = validateAiSelectors(
+        scan
+          .filter((d) => typeof d.confidence === 'number' && d.confidence >= 0.8)
+          .map((d) => d.selector),
+      );
+      if (selectors.length > 0 && host) {
+        await mergeAiCosmeticRules(host, selectors);
+        for (const sel of selectors) {
+          try {
+            const res = (await contentCall(tabId, {
+              type: 'AWM_CLUTTER_HIDE',
+              selector: sel,
+            })) as { hidden?: unknown } | null;
+            if (res?.hidden === true) detected++;
+          } catch {
+            /* keep hiding the rest */
+          }
+        }
+      }
+    }
+  } catch {
+    /* scan failed — heuristic rules still apply */
+  }
+  const total = heuristicCount + storedCount + detected;
+  if (total > 0) await bumpStats({ cosmeticHides: total });
+}
+
+async function runHealWatchFlow(tabId: number, url: string): Promise<void> {
+  const settings = await getEffectiveHealSettings(url);
+  if (!settings.enabled) return;
+  if (!(await shouldCheckNow(url, settings))) return;
+  const host = domainOf(url);
+  if (!host) return;
+  const rules = await loadDomainRules(host);
+  const css = resolveCss(rules, url);
+  if (!css.trim()) return;
+  const selectors = extractSelectors(css).slice(0, 100);
+  if (selectors.length === 0) return;
+  await ensureContentScript(tabId);
+  const outcomes = (await contentCall(tabId, {
+    type: 'AWM_WATCH_START',
+    selectors,
+  })) as unknown;
+  if (!Array.isArray(outcomes)) return;
+  const check = healCheckFromOutcomes(url, outcomes as ProbeOutcomeMsg[]);
+  if (!check) return;
+  const outcome = await maybeHeal(check);
+  if (outcome.status === 'healed') await broadcastRefresh();
+}
+
+async function onNavigationComplete(tabId: number, url: string | undefined): Promise<void> {
+  await refreshBadge(tabId);
+  if (!isHttpUrl(url)) return;
+  const pageUrl = url;
+  try {
+    await sampleDnrMatches(tabId);
+  } catch {
+    /* ignore */
+  }
+  try {
+    await runClutterFlow(tabId, pageUrl);
+  } catch {
+    /* page may restrict scripting — badge + styles still work */
+  }
+  try {
+    await runHealWatchFlow(tabId, pageUrl);
+  } catch {
+    /* heal arm failed — next navigation retries within cadence */
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Context menus + options navigation                                  */
+/* ------------------------------------------------------------------ */
+
+const MENU_PICK = 'awm-pick-element';
+const MENU_TOGGLE = 'awm-toggle-site';
+const MENU_SETTINGS = 'awm-open-settings';
+
+async function setupContextMenus(): Promise<void> {
+  const { browserApi, chromeApi } = extNs();
+  const menus = browserApi?.contextMenus ?? chromeApi?.contextMenus;
+  if (!menus) return;
+  try {
+    await menus.removeAll();
+  } catch {
+    /* fresh install — nothing to remove */
+  }
+  const create = (props: Record<string, unknown>): void => {
+    try {
+      const done = menus.create(props);
+      if (done && typeof done.catch === 'function') done.catch(() => undefined);
+    } catch {
+      /* ignore */
+    }
+  };
+  create({ id: MENU_PICK, title: 'AI Website Modifier: pick an element', contexts: ['page'] });
+  create({ id: MENU_TOGGLE, title: 'AI Website Modifier: toggle for this site', contexts: ['page'] });
+  create({ id: MENU_SETTINGS, title: 'AI Website Modifier: settings', contexts: ['page'] });
+}
+
+async function openOptions(hash = ''): Promise<void> {
+  const { browserApi, chromeApi } = extNs();
+  const runtime = browserApi?.runtime ?? chromeApi?.runtime;
+  const tabs = browserApi?.tabs ?? chromeApi?.tabs;
+  try {
+    if (runtime?.getURL && tabs?.create) {
+      const url = runtime.getURL(`options.html${hash}`) as string;
+      await tabs.create({ url });
+      return;
+    }
+  } catch {
+    /* fall through to openOptionsPage */
+  }
+  try {
+    if (typeof runtime?.openOptionsPage === 'function') await runtime.openOptionsPage();
+  } catch {
+    /* ignore */
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Legacy migration (one-time)                                         */
+/* ------------------------------------------------------------------ */
+
+async function migrateLegacySiteStyles(): Promise<void> {
+  try {
+    const all = await storageGetAll();
+    for (const [key, value] of Object.entries(all)) {
+      if (!key.startsWith('restyle_site_')) continue;
+      const site = key.slice('restyle_site_'.length);
+      const style = value as {
+        rules?: Array<{ css?: unknown; note?: unknown }>;
+      } | null;
+      try {
+        if (site && style && Array.isArray(style.rules)) {
+          for (const rule of style.rules) {
+            if (rule && typeof rule.css === 'string' && rule.css.trim()) {
+              await upsertRule(site, {
+                name:
+                  typeof rule.note === 'string' && rule.note.trim()
+                    ? rule.note.trim().slice(0, 80)
+                    : 'Migrated style',
+                pathPattern: '*',
+                css: rule.css,
+              });
+            }
+          }
+          await pushVersion(site, 'Migrated from previous version', 'import').catch(() => undefined);
+        }
+      } catch {
+        /* keep migrating the rest */
+      }
+      try {
+        await store.remove(key);
+      } catch {
+        /* ignore */
+      }
+    }
+  } catch {
+    /* storage unreadable — nothing to migrate */
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Lifecycle                                                           */
+/* ------------------------------------------------------------------ */
+
+function init(): void {
+  const { browserApi, chromeApi } = extNs();
+  const runtime = browserApi?.runtime ?? chromeApi?.runtime;
+  const tabs = browserApi?.tabs ?? chromeApi?.tabs;
+  const menus = browserApi?.contextMenus ?? chromeApi?.contextMenus;
+  const notifications = browserApi?.notifications ?? chromeApi?.notifications;
+  const storageApi = browserApi?.storage ?? chromeApi?.storage;
+
+  setRegenerateHandler(healRegenerate);
+
+  const startupSync = (): void => {
+    void syncAdblockFromSettings().catch(() => undefined);
+    void syncProviderEndpoints().catch(() => undefined);
+    void migrateLegacySiteStyles().catch(() => undefined);
+    // Converge cloud sync at most every 15 minutes (workers start often).
+    void (async () => {
+      try {
+        const last = await getLastSync();
+        if (last && Date.now() - last.at < 15 * 60 * 1000) return;
+        const state = await getSyncState();
+        if (!state.signedIn) return;
+        const summary = await syncNow();
+        if (summary.pulled.length > 0) await broadcastRefresh();
+      } catch {
+        /* offline — next startup retries */
+      }
+    })();
+  };
+
+  try {
+    runtime?.onInstalled?.addListener(() => {
+      void setupContextMenus().catch(() => undefined);
+      startupSync();
+    });
+  } catch {
+    /* ignore */
+  }
+  // Browser restarts do not fire onInstalled: sync on every worker start.
+  startupSync();
+  void setupContextMenus().catch(() => undefined);
+
+  try {
+    runtime?.onMessage?.addListener((message: unknown, sender: MessageSender) =>
+      routeMessage(message, sender ?? {}),
+    );
+  } catch {
+    /* ignore */
+  }
+
+  try {
+    tabs?.onUpdated?.addListener((tabId: number, info: { status?: string; url?: string }, tab: TabInfo) => {
+      const url = info.url ?? tab?.url;
+      if (info.status === 'complete' || info.url) {
+        void onNavigationComplete(tabId, url).catch(() => undefined);
+      } else if (url) {
+        void refreshBadge(tabId).catch(() => undefined);
+      }
+    });
+  } catch {
+    /* ignore */
+  }
+
+  try {
+    tabs?.onActivated?.addListener((info: { tabId: number }) => {
+      void refreshBadge(info.tabId).catch(() => undefined);
+    });
+  } catch {
+    /* ignore */
+  }
+
+  try {
+    menus?.onClicked?.addListener(
+      (info: { menuItemId?: string | number }, tab?: TabInfo) => {
+        void (async () => {
+          if (info.menuItemId === MENU_SETTINGS) {
+            await openOptions();
+            return;
+          }
+          if (tab?.id === undefined || !isHttpUrl(tab.url)) return;
+          const tabId = tab.id;
+          const pageUrl = tab.url;
+          if (info.menuItemId === MENU_PICK) {
+            try {
+              await ensureContentScript(tabId);
+              await tabsSend(tabId, { type: 'AWM_PICK_START' });
+            } catch {
+              /* unreachable page — nothing to pick */
+            }
+          } else if (info.menuItemId === MENU_TOGGLE) {
+            const site = siteKeyForUrl(pageUrl);
+            if (!site) return;
+            try {
+              const state = await getSiteState(site);
+              await setSiteState(site, !state.enabled);
+              await refreshBadge(tabId);
+            } catch {
+              /* ignore */
+            }
+          }
+        })().catch(() => undefined);
+      },
+    );
+  } catch {
+    /* ignore */
+  }
+
+  try {
+    notifications?.onClicked?.addListener(() => {
+      void openOptions('#auto-heal').catch(() => undefined);
+    });
+  } catch {
+    /* notifications unavailable */
+  }
+
+  // Keep the DNR layer + provider endpoints in sync with settings edits.
+  let syncTimer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    storageApi?.onChanged?.addListener((changes: Record<string, unknown>) => {
+      const keys = Object.keys(changes ?? {});
+      const relevant = keys.some(
+        (k) =>
+          k === SETTINGS_KEY ||
+          k === 'restyle:adblock:settings' ||
+          k === 'restyle:heal:settings' ||
+          k === 'restyle:models:prefs',
+      );
+      if (!relevant) return;
+      if (syncTimer !== undefined) clearTimeout(syncTimer);
+      syncTimer = setTimeout(() => {
+        syncTimer = undefined;
+        void syncAdblockFromSettings().catch(() => undefined);
+        void syncProviderEndpoints().catch(() => undefined);
+      }, 800);
+    });
+  } catch {
+    /* ignore */
+  }
+
+  // Badge for the currently active tab at worker startup.
+  void (async () => {
+    try {
+      const tabsNow = await tabsQuery({ active: true, lastFocusedWindow: true });
+      if (tabsNow[0]?.id !== undefined) await refreshBadge(tabsNow[0].id);
+    } catch {
+      /* ignore */
+    }
+  })();
+}
+
+init();
+
