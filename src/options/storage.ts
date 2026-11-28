@@ -17,6 +17,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ensureCloudProfile } from '../shared/sync.js';
 import { store } from '../storage/store';
 import type { ProviderId } from '../ai/providers';
 import { getModelInfo, type ProgressCallback, type RamTier } from '../ai/localModels';
@@ -215,6 +216,7 @@ export async function verifyEmailCode(
   if (!payload.access_token || !payload.refresh_token || !user?.id) {
     throw new Error('Unexpected sign-in response from the server.');
   }
+  await ensureCloudProfile(cfg, payload.access_token, user.id, user.email ?? email.trim());
   const session: CloudSession = {
     accessToken: payload.access_token,
     refreshToken: payload.refresh_token,

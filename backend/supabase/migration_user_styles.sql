@@ -37,3 +37,6 @@ create policy "users manage own styles"
   on public.user_styles for all
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
+
+-- API role grants (RLS above still gates every row to its owner).
+grant select, insert, update, delete on public.user_styles to authenticated, service_role;

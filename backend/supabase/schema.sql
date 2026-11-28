@@ -140,6 +140,42 @@ create trigger profiles_touch
   before update on public.profiles
   for each row execute function public.touch_updated_at();
 
+-- Auto-create a profile row for every new auth user, so no client ever
+-- hits an FK violation on designs/votes/reports/user_styles. Handle
+-- collisions fall back to a deterministic suffix; failures must never
+-- block sign-up, so the exception handler swallows everything.
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  base_handle text;
+begin
+  base_handle := lower(regexp_replace(split_part(coalesce(new.email, ''), '@', 1), '[^a-z0-9_-]', '', 'g'));
+  if char_length(base_handle) < 2 then base_handle := base_handle || 'user'; end if;
+  if base_handle !~ '^[a-z0-9]' then base_handle := 'u' || base_handle; end if;
+  base_handle := left(base_handle, 31);
+  begin
+    insert into public.profiles (id, handle) values (new.id, base_handle);
+  exception when unique_violation then
+    begin
+      insert into public.profiles (id, handle)
+      values (new.id, left(base_handle, 26) || substr(md5(new.id::text), 1, 4));
+    exception when others then
+      null;
+    end;
+  end;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
 -- Keep designs.reports in sync.
 create or replace function public.refresh_design_reports()
 returns trigger
@@ -303,3 +339,18 @@ create policy "users delete own screenshots"
     bucket_id = 'screenshots'
     and (storage.foldername(name))[1] = auth.uid()::text
   );
+
+-- ---------------------------------------------------------------- grants
+-- API roles need table privileges before RLS policies can even apply.
+-- Without these, every REST/RPC call fails 401/403 on a fresh project.
+grant usage on schema public to anon, authenticated, service_role;
+grant select, insert, update, delete
+  on public.profiles, public.designs, public.votes, public.reports
+  to anon, authenticated, service_role;
+-- install_events: RPC-only for clients; direct access for service_role.
+grant select, insert, update, delete on public.install_events to service_role;
+-- RPCs: installs are anonymous by design; freshness needs a signed-in user.
+grant execute on function public.register_install(uuid, text)
+  to anon, authenticated, service_role;
+grant execute on function public.mark_freshness(uuid, boolean)
+  to authenticated, service_role;

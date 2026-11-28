@@ -70,6 +70,66 @@ function baseUrlOf(cfg: CloudConfig): string {
   return cfg.url.trim().replace(/\/+$/, '');
 }
 
+/** Derive a valid public handle from an email (`^[a-z0-9][a-z0-9_-]{1,30}$`). */
+function handleFromEmail(email: string, userId: string): string {
+  let base = (email.split('@')[0] ?? '').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 31);
+  if (base.length < 2) base = `${base}user`.slice(0, 31);
+  if (!/^[a-z0-9]/.test(base)) base = `u${base}`.slice(0, 31);
+  if (base.length < 2) base = `user${userId.replace(/[^a-z0-9]/gi, '').slice(0, 8)}`;
+  return base;
+}
+
+async function supabaseErrorText(res: Response): Promise<string> {
+  try {
+    const body = (await res.json()) as { message?: string; error?: string; msg?: string };
+    return body.message ?? body.error ?? body.msg ?? `HTTP ${res.status}`;
+  } catch {
+    return `HTTP ${res.status}`;
+  }
+}
+
+/**
+ * Ensure the `profiles` row every FK (designs/votes/reports/user_styles)
+ * depends on. The dashboard has its own copy; the extension cannot share
+ * that module (no supabase-js dependency here). Idempotent: safe to call
+ * on every sign-in and sync.
+ */
+export async function ensureCloudProfile(
+  cfg: CloudConfig,
+  accessToken: string,
+  userId: string,
+  email: string,
+): Promise<void> {
+  const url = baseUrlOf(cfg);
+  const headers = {
+    apikey: cfg.anonKey,
+    Authorization: `Bearer ${accessToken}`,
+    'Content-Type': 'application/json',
+  };
+  const existing = await fetch(
+    `${url}/rest/v1/profiles?select=id&id=eq.${encodeURIComponent(userId)}`,
+    { headers },
+  );
+  if (existing.ok) {
+    const rows = (await existing.json()) as unknown[];
+    if (Array.isArray(rows) && rows.length > 0) return;
+  }
+  const candidates = [handleFromEmail(email, userId)];
+  candidates.push(`u${userId.replace(/[^a-z0-9]/gi, '').slice(0, 8)}${Math.floor(Math.random() * 9999)}`);
+  let lastError = 'unknown error';
+  for (const handle of candidates) {
+    const ins = await fetch(`${url}/rest/v1/profiles?select=id`, {
+      method: 'POST',
+      headers: { ...headers, Prefer: 'return=representation' },
+      body: JSON.stringify({ id: userId, handle, avatar_url: null }),
+    });
+    if (ins.ok) return;
+    lastError = await supabaseErrorText(ins);
+    if (!/duplicate|already exists|23505/i.test(lastError)) break;
+  }
+  throw new Error(`Signed in, but could not create your profile: ${lastError}`);
+}
+
 async function readConfig(): Promise<CloudConfig | null> {
   try {
     const raw = await store.get<Partial<CloudConfig> | null>(CLOUD_CONFIG_KEY, null);
@@ -284,6 +344,9 @@ export async function syncNow(): Promise<SyncSummary> {
   const auth = await authed();
   if (!auth) throw new Error('Sign in to sync (cloud account optional).');
   const { cfg, session } = auth;
+  // Profiles gate every FK write; heal here for sessions minted before
+  // profile creation existed (idempotent, usually a single cached read).
+  await ensureCloudProfile(cfg, session.accessToken, session.userId, session.userEmail);
   const pushed: string[] = [];
   const pulled: string[] = [];
   let upToDate = 0;
