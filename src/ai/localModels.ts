@@ -7,9 +7,20 @@
  *   - offline + no local model  -> LocalModelError('OFFLINE_NO_MODEL')
  *   - weak local output         -> caller-supplied cloud (BYOK) fallback
  *
- * Heavy runtimes (@mlc-ai/web-llm, @xenova/transformers) are optional peer
- * dependencies loaded via dynamic import so the extension works without them.
+ * Heavy runtimes load via dynamic import: WebLLM stays an optional peer
+ * (missing package rejects and falls back), while Transformers.js is
+ * bundled into the offscreen document and reached through offscreenBridge
+ * (service workers lack the Blob/WASM APIs onnxruntime needs, and its idle
+ * timeout would kill multi-minute CPU inference).
  */
+
+import { OffscreenBridgeError, runTransformersRemote, unloadTransformersRemote } from './offscreenBridge';
+
+// Build-time flag (vite `define`): true only in the ai-offscreen.js bundle.
+// The opposite branch tree-shakes away, so Transformers.js ships exactly once.
+declare const __AWM_OFFSCREEN__: boolean | undefined;
+const OFFSCREEN_BUILD: boolean =
+  typeof __AWM_OFFSCREEN__ !== 'undefined' && __AWM_OFFSCREEN__ === true;
 
 export type RamTier = '2-4' | '4-8' | '8-16' | '16+';
 export type LocalBackend = 'chrome-nano' | 'webllm' | 'transformers' | 'none';
@@ -30,6 +41,8 @@ export class LocalModelError extends Error {
   }
 }
 
+export type TransformersTask = 'text2text-generation' | 'text-generation';
+
 export interface LocalModelInfo {
   id: string;
   label: string;
@@ -41,6 +54,10 @@ export interface LocalModelInfo {
   /** Relative output quality 1 (tiny) – 5 (large). */
   quality: 1 | 2 | 3 | 4 | 5;
   note?: string;
+  /** Transformers.js pipeline task (default 'text2text-generation'). */
+  task?: TransformersTask;
+  /** Transformers.js weight dtype, e.g. 'q8' | 'q4' | 'q4f16' (default 'q4'). */
+  dtype?: string;
 }
 
 export interface DownloadProgress {
@@ -174,13 +191,15 @@ export const MODEL_CATALOG: LocalModelInfo[] = [
     quality: 4,
   },
   {
-    id: 'Xenova/LaMini-Flan-T5-783M',
-    label: 'LaMini Flan-T5 783M (Transformers.js)',
+    id: 'Xenova/Llama-3.2-1B-Instruct',
+    label: 'Llama 3.2 1B (Transformers.js)',
     backend: 'transformers',
-    sizeMB: 600,
+    sizeMB: 800,
     minTier: '4-8',
-    quality: 1,
-    note: 'Fallback backend where WebGPU is unavailable; weakest output.',
+    quality: 2,
+    task: 'text-generation',
+    dtype: 'q4',
+    note: 'Runs fully inside the extension via WASM (q4 quantized, ~800 MB one-time download); no WebGPU or extra installs needed. Best for simple prompts.',
   },
 ];
 
@@ -296,9 +315,8 @@ type AnyEngine = any;
 let nanoSession: AnyEngine | undefined;
 let webllmEngine: AnyEngine | undefined;
 let webllmModelId: string | undefined;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-let transformersPipe: AnyEngine | undefined;
-let transformersModelId: string | undefined;
+// NOTE: no Transformers.js cache here — the pipeline singleton lives in
+// transformersEngine (offscreen bundle) and is reached via offscreenBridge.
 
 async function ensureNanoSession(system?: string): Promise<AnyEngine> {
   if (nanoSession) return nanoSession;
@@ -350,37 +368,65 @@ async function ensureWebLLM(modelId: string, onProgress?: ProgressCallback): Pro
   }
 }
 
-async function ensureTransformers(modelId: string, onProgress?: ProgressCallback): Promise<AnyEngine> {
-  if (transformersPipe && transformersModelId === modelId) {
-    onProgress?.({ modelId, loadedBytes: 0, totalBytes: 0, percent: 100, status: 'cached' });
-    return transformersPipe;
+/**
+ * Run one Transformers.js generation on the caller's behalf.
+ *
+ * Offscreen bundle: drive the pipeline directly (full window APIs).
+ * Everywhere else (service worker, pages, tests): relay through the
+ * offscreen document. Bridge failures surface as LocalModelError so the
+ * router's fallback chain treats them like any other local failure.
+ */
+async function runTransformers(
+  model: LocalModelInfo,
+  prompt: string,
+  options: LocalGenerateOptions,
+): Promise<string> {
+  const task = model.task ?? 'text2text-generation';
+  const dtype = model.dtype ?? 'q4';
+  if (OFFSCREEN_BUILD) {
+    // Tree-shaken out of every non-offscreen bundle (see top of file).
+    const engine = await import('./transformersEngine.js');
+    try {
+      return await engine.generateWithTransformers({
+        modelId: model.id,
+        task,
+        dtype,
+        prompt,
+        ...(typeof options.maxTokens === 'number' ? { maxTokens: options.maxTokens } : {}),
+        ...(typeof options.temperature === 'number' ? { temperature: options.temperature } : {}),
+        ...(options.onProgress ? { onProgress: options.onProgress } : {}),
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      const code = (err as { code?: string }).code;
+      throw new LocalModelError(
+        message,
+        code === 'LOAD_FAILED' ? 'LOAD_FAILED' : 'DOWNLOAD_FAILED',
+      );
+    }
   }
-  let transformers: AnyEngine;
   try {
-    transformers = await import(/* @vite-ignore */ '@xenova/transformers');
-  } catch {
-    throw new LocalModelError(
-      'Transformers.js backend needs the optional dependency "@xenova/transformers".',
-      'LOAD_FAILED',
-    );
-  }
-  try {
-    onProgress?.({ modelId, loadedBytes: 0, totalBytes: 0, percent: 5, status: 'downloading' });
-    const pipe = await transformers.pipeline('text2text-generation', modelId, {
-      progress_callback: (report: { progress?: number }) => {
-        const percent = Math.round(report.progress ?? 50);
-        onProgress?.({ modelId, loadedBytes: 0, totalBytes: 0, percent, status: 'downloading' });
-      },
+    return await runTransformersRemote({
+      modelId: model.id,
+      task,
+      dtype,
+      prompt,
+      ...(typeof options.maxTokens === 'number' ? { maxTokens: options.maxTokens } : {}),
+      ...(typeof options.temperature === 'number' ? { temperature: options.temperature } : {}),
+      ...(options.signal ? { signal: options.signal } : {}),
+      ...(options.onProgress ? { onProgress: options.onProgress } : {}),
     });
-    onProgress?.({ modelId, loadedBytes: 0, totalBytes: 0, percent: 100, status: 'ready' });
-    transformersPipe = pipe;
-    transformersModelId = modelId;
-    return pipe;
   } catch (err) {
-    throw new LocalModelError(
-      `Transformers.js failed to load ${modelId}: ${String(err)}`,
-      'DOWNLOAD_FAILED',
-    );
+    if (err instanceof OffscreenBridgeError) {
+      if (err.code === 'ABORTED') throw new DOMException('Aborted', 'AbortError');
+      throw new LocalModelError(
+        err.code === 'UNSUPPORTED'
+          ? `Transformers.js needs an offscreen-capable browser: ${err.message}`
+          : `Transformers.js failed to load ${model.id}: ${err.message}`,
+        err.code === 'UNSUPPORTED' ? 'NO_BACKEND' : 'DOWNLOAD_FAILED',
+      );
+    }
+    throw err;
   }
 }
 
@@ -389,8 +435,14 @@ export function unloadLocalModels(): void {
   nanoSession = undefined;
   webllmEngine = undefined;
   webllmModelId = undefined;
-  transformersPipe = undefined;
-  transformersModelId = undefined;
+  if (OFFSCREEN_BUILD) {
+    // Fires the offscreen singleton drop without importing the engine here.
+    void import('./transformersEngine.js')
+      .then((m) => m.unloadTransformersEngine())
+      .catch(() => undefined);
+  } else {
+    void unloadTransformersRemote().catch(() => undefined);
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -453,13 +505,7 @@ export async function generateLocal(
     });
     text = String(completion.choices?.[0]?.message?.content ?? '');
   } else {
-    const pipe: AnyEngine = await ensureTransformers(info.id, options.onProgress);
-    const out = await pipe(fullPrompt, {
-      max_new_tokens: options.maxTokens ?? 512,
-      temperature: options.temperature ?? 0.3,
-    });
-    const raw = Array.isArray(out) ? out[0]?.generated_text : out?.generated_text;
-    text = typeof raw === 'string' ? raw : String(raw ?? '');
+    text = await runTransformers(info, fullPrompt, options);
   }
 
   const assessment = assessLocalOutput(text, info);

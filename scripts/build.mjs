@@ -13,7 +13,7 @@ const browser = process.argv.includes('--firefox') ? 'firefox' : 'chrome';
 const watch = process.argv.includes('--watch');
 const outDir = browser === 'firefox' ? 'dist-firefox' : 'dist';
 const viteBin = path.join(root, 'node_modules', 'vite', 'bin', 'vite.js');
-const configs = ['vite.background.config.ts', 'vite.content.config.ts', 'vite.pages.config.ts'];
+const configs = ['vite.background.config.ts', 'vite.content.config.ts', 'vite.pages.config.ts', 'vite.offscreen.config.ts'];
 const env = { ...process.env, AWM_BROWSER: browser };
 
 if (!watch) {

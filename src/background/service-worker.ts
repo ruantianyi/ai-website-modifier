@@ -33,6 +33,7 @@ import {
 import {
   PROVIDER_IDS,
   PROVIDER_LABELS,
+  setOllamaModel,
   setProviderBaseUrl,
   type ProviderId,
 } from '../ai/providers.js';
@@ -273,6 +274,7 @@ async function syncProviderEndpoints(s?: ReStyleSettings): Promise<void> {
       setProviderBaseUrl('azure-openai', a.azureBaseUrl || ''),
       setProviderBaseUrl('ollama', a.ollamaBaseUrl || ''),
       setProviderBaseUrl('lmstudio', a.lmStudioBaseUrl || ''),
+      setOllamaModel(a.ollamaModel || ''),
     ]);
   } catch {
     /* settings unreachable — provider defaults still apply */

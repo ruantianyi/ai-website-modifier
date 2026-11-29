@@ -3,7 +3,7 @@ import type { AiMode, AiModelSettings, BuiltinAIMode } from '../../shared/settin
 import { useV1Section } from '../../shared/useSettings';
 import { Section, SettingRow } from '../components/Section';
 import { ApiKeyField, Select, Slider, StoreStatusLine, TextField, Toggle } from '../components/controls';
-import { PROVIDER_IDS, PROVIDER_META, getApiKey, setApiKey, setProviderBaseUrl } from '../../ai/providers';
+import { OLLAMA_MODEL_TIERS, PROVIDER_IDS, PROVIDER_META, getApiKey, setApiKey, setOllamaModel, setProviderBaseUrl } from '../../ai/providers';
 import type { ProviderId } from '../../ai/providers';
 import {
   MODEL_CATALOG,
@@ -39,7 +39,7 @@ function providerHint(id: ProviderId): string {
   const meta = PROVIDER_META[id];
   if (id === 'custom-openai') return 'uses the custom endpoint URL below';
   if (id === 'azure-openai') return 'uses the Azure endpoint URL below (model = deployment name)';
-  if (id === 'ollama') return 'uses the Ollama URL below · no key needed';
+  if (id === 'ollama') return 'uses the Ollama URL + model below · no key needed · fully offline after pull';
   if (id === 'lmstudio') return 'uses the LM Studio URL below · no key needed';
   return `default: ${meta.defaultModel}`;
 }
@@ -60,6 +60,7 @@ export function AIModelSection() {
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [nanoStatus, setNanoStatus] = useState('Checking…');
   const [nanoAvailable, setNanoAvailable] = useState(false);
+  const [ollamaCustomMode, setOllamaCustomMode] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -136,6 +137,17 @@ export function AIModelSection() {
     order[i] = order[j];
     order[j] = tmp;
     save({ preferredOrder: order });
+  };
+
+  const ollamaTier = OLLAMA_MODEL_TIERS.find((t) => t.id === s.ollamaModel);
+  const ollamaInCatalog = ollamaTier !== undefined;
+  const ollamaShowCustom = ollamaCustomMode || !ollamaInCatalog;
+  const ollamaRamWarn =
+    deviceGB !== null && ollamaTier !== undefined && deviceGB < ollamaTier.minRamGB;
+
+  const saveOllamaModel = (tag: string) => {
+    save({ ollamaModel: tag });
+    void setOllamaModel(tag).catch(() => undefined);
   };
 
   // Endpoint URLs live in v1 AND in the provider layer's endpoint store
@@ -296,6 +308,56 @@ export function AIModelSection() {
               />
             }
           />
+          <SettingRow
+            label="Ollama model"
+            hint={`Tag must be pulled first: ollama pull ${s.ollamaModel || 'llama3.1'}. Smaller tags fit small machines; larger tags restyle better. Fully offline after the pull.`}
+            htmlFor="ai-ollama-model"
+            control={
+              <span className="flex flex-col gap-1.5">
+                <Select
+                  id="ai-ollama-model"
+                  label="Ollama model"
+                  value={ollamaShowCustom ? '__custom' : s.ollamaModel}
+                  options={[
+                    ...OLLAMA_MODEL_TIERS.map((t) => ({
+                      value: t.id,
+                      label: `${t.id} — ${t.pullSize} · needs ${t.minRamGB}+ GB RAM · quality ${t.quality}/5`,
+                    })),
+                    { value: '__custom', label: 'Custom tag…' },
+                  ]}
+                  onChange={(v) => {
+                    if (v === '__custom') {
+                      setOllamaCustomMode(true);
+                    } else {
+                      setOllamaCustomMode(false);
+                      saveOllamaModel(v);
+                    }
+                  }}
+                />
+                {ollamaShowCustom && (
+                  <TextField
+                    id="ai-ollama-model-custom"
+                    label="Custom Ollama model tag"
+                    value={s.ollamaModel}
+                    placeholder="llama3.1"
+                    mono
+                    onChange={(v) => saveOllamaModel(v)}
+                  />
+                )}
+              </span>
+            }
+          />
+          {ollamaTier && (
+            <p className="text-xs text-zinc-500">
+              {ollamaTier.note}. Pull size {ollamaTier.pullSize}.
+            </p>
+          )}
+          {ollamaRamWarn && ollamaTier && (
+            <p className="text-xs font-medium text-amber-300">
+              This device reports {deviceGB} GB of RAM, below the ~{ollamaTier.minRamGB} GB {ollamaTier.id}{' '}
+              needs — pick a smaller tag or expect failures.
+            </p>
+          )}
           <SettingRow
             label="LM Studio base URL"
             hint="Local LM Studio OpenAI-compatible server."

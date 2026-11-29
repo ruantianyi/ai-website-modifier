@@ -8,4 +8,4 @@
  * with a LocalModelError fallback.
  */
 declare module '@mlc-ai/web-llm';
-declare module '@xenova/transformers';
+declare module '@huggingface/transformers';

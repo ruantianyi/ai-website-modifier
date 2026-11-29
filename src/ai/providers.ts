@@ -147,6 +147,31 @@ export const CUSTOM_BASE_URL_KEY = 'restyle_custom_baseurl';
 export const AZURE_BASE_URL_KEY = 'restyle_azure_baseurl';
 export const OLLAMA_BASE_URL_KEY = 'restyle_ollama_baseurl';
 export const LMSTUDIO_BASE_URL_KEY = 'restyle_lmstudio_baseurl';
+/** Storage key for the user-picked Ollama model tag (default: DEFAULT_MODELS.ollama). */
+export const OLLAMA_MODEL_KEY = 'restyle_ollama_model';
+
+/**
+ * Curated Ollama tags by RAM tier (matches the in-extension RAM guidance:
+ * 2-4 GB tiny, 4-8 GB small, 8-16 GB medium/large, 16 GB+ best quality).
+ * Sizes are the default-quant `ollama pull` downloads, approximate.
+ */
+export interface OllamaModelTier {
+  id: string;
+  pullSize: string;
+  minRamGB: number;
+  quality: 1 | 2 | 3 | 4 | 5;
+  note: string;
+}
+
+export const OLLAMA_MODEL_TIERS: OllamaModelTier[] = [
+  { id: 'qwen2.5:0.5b', pullSize: '~400 MB', minRamGB: 2, quality: 1, note: 'tiny — simple color / hide / font fixes only' },
+  { id: 'qwen2.5:1.5b', pullSize: '~1 GB', minRamGB: 4, quality: 2, note: 'small — most simple prompts' },
+  { id: 'llama3.2:1b', pullSize: '~1.3 GB', minRamGB: 4, quality: 2, note: 'small — most simple prompts' },
+  { id: 'qwen2.5:3b', pullSize: '~1.9 GB', minRamGB: 8, quality: 3, note: 'medium — most prompts' },
+  { id: 'llama3.2:3b', pullSize: '~2 GB', minRamGB: 8, quality: 3, note: 'medium — most prompts' },
+  { id: 'llama3.1', pullSize: '~4.7 GB', minRamGB: 8, quality: 4, note: 'large 8B — complex layout changes (default)' },
+  { id: 'qwen2.5:7b', pullSize: '~4.7 GB', minRamGB: 16, quality: 5, note: 'best local quality' },
+];
 
 /* ------------------------------------------------------------------ */
 /* Storage (chrome.storage.local with safe fallbacks)                   */
@@ -260,6 +285,15 @@ export async function getProviderBaseUrl(provider: ProviderId): Promise<string> 
     return (await getStoredString(LMSTUDIO_BASE_URL_KEY)) || PROVIDER_META.lmstudio.defaultBaseUrl;
   }
   return PROVIDER_META[provider].defaultBaseUrl;
+}
+
+/** Effective Ollama model tag: explicit call override wins, then the stored pick, then default. */
+export async function getOllamaModel(): Promise<string> {
+  return (await getStoredString(OLLAMA_MODEL_KEY)) || DEFAULT_MODELS.ollama;
+}
+
+export async function setOllamaModel(model: string): Promise<void> {
+  await setStoredString(OLLAMA_MODEL_KEY, model);
 }
 
 export async function setProviderBaseUrl(
@@ -746,7 +780,7 @@ async function generateOllama(
   messages: ChatMessage[],
   options: GenerateOptions,
 ): Promise<GenerateResult> {
-  const model = options.model ?? DEFAULT_MODELS.ollama;
+  const model = options.model ?? (await getOllamaModel());
   const base = options.baseUrl?.trim() || (await getProviderBaseUrl('ollama'));
   const stream = Boolean(options.onToken);
   const res = await fetch(`${base.replace(/\/+$/, '')}/api/chat`, {

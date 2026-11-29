@@ -360,17 +360,18 @@ export async function preloadLocalModel(
     return { backend: info.backend, bytes: total };
   }
 
-  let transformers: typeof import('@xenova/transformers');
+  let transformers: typeof import('@huggingface/transformers');
   try {
-    transformers = await import(/* @vite-ignore */ '@xenova/transformers');
+    transformers = await import(/* @vite-ignore */ '@huggingface/transformers');
   } catch {
     throw new Error(
       'The Transformers.js runtime is not installed in this build. Pick another model instead.',
     );
   }
   onProgress?.({ modelId, loadedBytes: 0, totalBytes: total, percent: 5, status: 'downloading' });
-  const pipe = await transformers.pipeline('text2text-generation', modelId, {
-    progress_callback: (report: { progress?: number }) => {
+  const pipe = await transformers.pipeline(info.task ?? 'text2text-generation', modelId, {
+    dtype: (info.dtype ?? 'q4') as 'q4',
+    progress_callback: (report: { status?: string; progress?: number }) => {
       const percent = Math.round(report.progress ?? 50);
       onProgress?.({ modelId, loadedBytes: 0, totalBytes: total, percent, status: 'downloading' });
     },

@@ -322,3 +322,42 @@ export function parseFixJson(text: string): ParsedFix {
     repairs,
   };
 }
+
+/**
+ * Local-model parse: strict JSON first, raw-CSS fallback for tiny models.
+ *
+ * Small on-device models (1B) reliably emit raw CSS but fumble strict JSON.
+ * When JSON parsing fails, lift `selector { declarations }` blocks verbatim
+ * instead of failing outright. The CSS sanitizer + don't-break-the-site gate
+ * downstream still vet every rule, so this widens recall without widening
+ * risk. Cloud models stay on strict parseFixJson (they follow JSON).
+ */
+export function parseLocalFix(text: string): ParsedFix {
+  try {
+    return parseFixJson(text);
+  } catch (jsonErr) {
+    const css = extractRawCss(text);
+    if (!css) throw jsonErr;
+    return {
+      css,
+      js: undefined,
+      explanation: '',
+      warnings: [],
+      riskFlags: [],
+      repairs: ['accepted raw CSS without JSON (tiny-model fallback)'],
+    };
+  }
+}
+
+function extractRawCss(text: string): string | null {
+  // Fenced blocks contribute their contents (```css ... ``` or bare ```).
+  const unfenced = text.replace(/```(?:css|json)?\s*([\s\S]*?)```/gi, '$1');
+  // Selectors stay on one line (never absorb preceding prose); the brace may
+  // sit on the next line (Allman style).
+  const blocks = [...unfenced.matchAll(/([^\n{};"]{1,200})\s*\{([^{}]{1,4000})\}/g)]
+    .filter((m) => m[2].includes(':') && m[1].trim().length > 0)
+    .map((m) => `${m[1].trim()} {${m[2].trim()}}`);
+  if (blocks.length === 0) return null;
+  const css = blocks.join('\n').slice(0, MAX_CSS_LEN);
+  return css.trim() ? css : null;
+}

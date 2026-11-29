@@ -40,7 +40,7 @@ declare module '@mlc-ai/web-llm' {
   ): Promise<WebLLMEngine>;
 }
 
-declare module '@xenova/transformers' {
+declare module '@huggingface/transformers' {
   export interface TransformersProgressReport {
     progress?: number;
     status?: string;
@@ -51,11 +51,15 @@ declare module '@xenova/transformers' {
     | { generated_text?: string };
   export type TransformersPipeline = (
     input: string,
-    options?: { max_new_tokens?: number; temperature?: number },
+    options?: { max_new_tokens?: number; temperature?: number; return_full_text?: boolean },
   ) => Promise<TransformersPipelineResult>;
   export function pipeline(
     task: string,
     model: string,
-    options?: { progress_callback?: (report: TransformersProgressReport) => void },
+    options?: {
+      dtype?: string;
+      device?: string;
+      progress_callback?: (report: TransformersProgressReport) => void;
+    },
   ): Promise<TransformersPipeline>;
 }

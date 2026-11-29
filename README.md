@@ -108,6 +108,27 @@ Pick a model in **Settings → AI Model → Local model**. The app recommends by
 your device's RAM tier and warns when a model needs more RAM than you have.
 With no keys and no local model, generation explains exactly what to set up.
 
+How it works, all inside the extension (no programs to install on your PC):
+
+- **Chrome built-in (Gemini Nano)** when the browser ships it — zero download.
+- **Transformers.js (WASM)** otherwise: the inference runtime and the
+  `ort/` WebAssembly binaries ship inside the extension, the engine runs in
+  a hidden offscreen document (service workers lack the APIs and lifetime
+  for multi-minute inference), and model weights download once from
+  Hugging Face, then live in Cache Storage for fully offline reuse.
+- Default WASM model: **Llama 3.2 1B Instruct (q4, ~800 MB)** — best for
+  simple prompts; tiny models get a simplified "raw CSS is fine" instruction
+  and the local parser accepts raw CSS when JSON fails. Weak output still
+  falls back to your cloud keys when configured, else explains the BYOK
+  switch. Larger WebLLM GPU models stay available where WebGPU exists.
+- **Ollama / LM Studio** remain supported as keyless local endpoints for
+  power users (set the URL, and the Ollama model tag by RAM tier, in
+  AI settings) — but they are optional, never required.
+
+Diagnostics: open
+`chrome-extension://<id>/ai-offscreen.html?selftest=1&model=<id>&prompt=<text>`
+to run one real in-extension generation (also used by the live E2E).
+
 ## Cloud setup (optional gallery + sync)
 
 Skip this for offline use. To enable publishing, discovery, votes, and
@@ -168,8 +189,9 @@ and the single-source-of-truth rules every module follows.
   can't be styled by design.
 - **AI errors** — 401 means a wrong/revoked key; "no providers" means add a
   key or pick a local model in Settings → AI Model.
-- **Local model won't load** — needs WebGPU/disk/RAM for the weights; try a
-  smaller model or Chrome built-in Nano.
+- **Local model won't load** — needs disk (~800 MB) + RAM for the weights;
+  try a smaller model or Chrome built-in Nano. WebGPU is only needed for the
+  WebLLM entries; the Transformers.js entry runs on WASM CPU.
 - **Gallery empty / offline** — Supabase isn't configured; see Cloud setup.
 - **Firefox lost the add-on** — temporary add-ons unload on restart; reload
   via `about:debugging`.

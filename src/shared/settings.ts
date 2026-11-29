@@ -58,6 +58,8 @@ export interface AiModelSettings {
   azureBaseUrl: string;
   /** Base URL for a local Ollama server. */
   ollamaBaseUrl: string;
+  /** Ollama model tag to generate with (must be pulled: `ollama pull <tag>`). */
+  ollamaModel: string;
   /** Base URL for a local LM Studio server (OpenAI-compatible). */
   lmStudioBaseUrl: string;
   /** How to use Chrome built-in AI (Gemini Nano). */
@@ -144,6 +146,7 @@ export const DEFAULT_SETTINGS: ReStyleSettings = {
     customBaseUrl: '',
     azureBaseUrl: '',
     ollamaBaseUrl: 'http://localhost:11434',
+    ollamaModel: 'llama3.1',
     lmStudioBaseUrl: 'http://localhost:1234/v1',
     builtinAI: 'auto',
   },

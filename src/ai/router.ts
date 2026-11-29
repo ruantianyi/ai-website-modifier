@@ -26,13 +26,13 @@ import {
   ProviderError,
 } from './providers';
 import type { ChatMessage } from './providers';
-import { checkOnline, generateLocal } from './localModels';
+import { checkOnline, generateLocal, getModelInfo } from './localModels';
 import { buildRestylePrompt } from './promptBuilder';
 import type { PageSnapshot } from './promptBuilder';
 import { sanitizeCSS } from './cssSafety';
 import { checkAndFix } from './siteSafety';
 import { buildSystemPrompt } from './systemPrompt';
-import { parseFixJson } from './jsonRepair';
+import { parseFixJson, parseLocalFix } from './jsonRepair';
 import type { ParsedFix } from './jsonRepair';
 import type {
   AiProviderId,
@@ -313,6 +313,23 @@ async function runCloudFix(args: CloudFixArgs): Promise<GenerateFixResult> {
   );
 }
 
+/**
+ * For tiny local models (catalog quality <= 2), relax the strict-JSON
+ * instruction: they reliably emit raw CSS but fumble strict JSON, and the
+ * local parser (parseLocalFix) accepts raw CSS. Larger models and cloud
+ * paths keep the strict contract untouched.
+ */
+export function maybeSimplifyForTinyModel(system: string, localModelId?: string): string {
+  if (!localModelId) return system;
+  const info = getModelInfo(localModelId);
+  if (!info || info.quality > 2) return system;
+  return (
+    `${system}\n\nIMPORTANT FOR SMALL MODELS: if you cannot write valid JSON, ` +
+    `output ONLY the raw CSS code with no JSON, no explanation, and no prose ` +
+    `(a fenced block is fine).`
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /* Unified entry point                                                   */
 /* ------------------------------------------------------------------ */
@@ -353,7 +370,10 @@ export async function generateFix(
   });
   // Swap in the strict site/target-scoped system prompt (same JSON contract).
   const system = buildSystemPrompt({ site: input.site, targetSelector: input.targetSelector });
-  built.messages[0] = { role: 'system', content: system };
+  built.messages[0] = {
+    role: 'system',
+    content: maybeSimplifyForTinyModel(system, options.localModelId),
+  };
   // Live-probed selectors (when the caller probed the page) beat snapshot
   // selectors for the don't-break-the-site gate; fall back otherwise.
   const presentSelectors =
@@ -386,9 +406,10 @@ export async function generateFix(
     const weakReasons = [...local.weakReasons];
     let parsed: ParsedFix | undefined;
     try {
-      parsed = parseFixJson(local.text);
+      // Local path accepts raw CSS too (tiny models fumble strict JSON).
+      parsed = parseLocalFix(local.text);
     } catch (err) {
-      weakReasons.push(`model JSON unparseable (${err instanceof Error ? err.message : String(err)})`);
+      weakReasons.push(`model output unparseable (${err instanceof Error ? err.message : String(err)})`);
     }
 
     if (!local.weakOutput && parsed) {
