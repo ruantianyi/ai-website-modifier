@@ -703,6 +703,24 @@ export class DriveSession {
     );
   }
 
+  /** Whether the active-tab masquerade is armed in the driven tab. */
+  async probePresence(marker: string): Promise<boolean> {
+    try {
+      this.assertLive();
+    } catch {
+      return false;
+    }
+    // Marker is interpolated into evaluated JS: accept identifiers only.
+    if (typeof marker !== 'string' || !/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(marker)) return false;
+    const dbg = this.dbg as DebuggerApi;
+    try {
+      return await evaluateJson<boolean>(dbg, this.tabId, `window.${marker} === true`, false);
+    } catch {
+      // Target mid-navigation (or gone): treat as unpatched so the agent re-arms.
+      return false;
+    }
+  }
+
   /** Take a human break: up to a minute of (near) stillness. */
   async takeBreak(onTick?: (remainingMs: number) => void): Promise<number> {
     const total = breakDurationMs(this.rng);

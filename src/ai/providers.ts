@@ -20,6 +20,21 @@ export type ProviderId =
   | 'xai' | 'cohere' | 'fireworks' | 'perplexity'
   | 'azure-openai' | 'ollama' | 'lmstudio' | 'custom-openai';
 
+/** Any built-in provider id, or a user-defined `custom:<endpointId>` reference. */
+export type ProviderRef = ProviderId | `custom:${string}`;
+
+/**
+ * User-defined OpenAI-compatible endpoint. The API key (optional, per
+ * endpoint) is stored separately under `restyle_custom_key_<id>` — never
+ * inside this record and never in synced settings.
+ */
+export interface CustomEndpoint {
+  id: string;
+  label: string;
+  baseUrl: string;
+  model: string;
+}
+
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant';
   /** Plain-text content. */
@@ -149,6 +164,12 @@ export const OLLAMA_BASE_URL_KEY = 'restyle_ollama_baseurl';
 export const LMSTUDIO_BASE_URL_KEY = 'restyle_lmstudio_baseurl';
 /** Storage key for the user-picked Ollama model tag (default: DEFAULT_MODELS.ollama). */
 export const OLLAMA_MODEL_KEY = 'restyle_ollama_model';
+/** Storage key for the user-defined custom endpoint array (JSON). */
+export const CUSTOM_ENDPOINTS_KEY = 'restyle_custom_endpoints';
+/** Full key names for per-endpoint API keys inside chrome.storage.local. */
+export const customEndpointKeyFor = (id: string): string => `restyle_custom_key_${id}`;
+/** Full key name for a per-provider model override inside chrome.storage.local. */
+export const modelOverrideKeyFor = (provider: string): string => `restyle_model_${provider}`;
 
 /**
  * Curated Ollama tags by RAM tier (matches the in-extension RAM guidance:
@@ -171,6 +192,7 @@ export const OLLAMA_MODEL_TIERS: OllamaModelTier[] = [
   { id: 'llama3.2:3b', pullSize: '~2 GB', minRamGB: 8, quality: 3, note: 'medium — most prompts' },
   { id: 'llama3.1', pullSize: '~4.7 GB', minRamGB: 8, quality: 4, note: 'large 8B — complex layout changes (default)' },
   { id: 'qwen2.5:7b', pullSize: '~4.7 GB', minRamGB: 16, quality: 5, note: 'best local quality' },
+  { id: 'qwen2.5:14b', pullSize: '~9 GB', minRamGB: 32, quality: 5, note: 'xl 14B — workstation class, needs 32 GB RAM' },
 ];
 
 /* ------------------------------------------------------------------ */
@@ -311,9 +333,69 @@ export async function setProviderBaseUrl(
   await setStoredString(key, url);
 }
 
+function normalizeCustomEndpoint(e: unknown): CustomEndpoint | undefined {
+  if (!e || typeof e !== 'object') return undefined;
+  const rec = e as Record<string, unknown>;
+  if (typeof rec.id !== 'string' || !rec.id.trim()) return undefined;
+  if (typeof rec.baseUrl !== 'string') return undefined;
+  return {
+    id: rec.id.trim(),
+    label: typeof rec.label === 'string' && rec.label.trim() ? rec.label.trim() : rec.id.trim(),
+    baseUrl: rec.baseUrl.trim(),
+    model: typeof rec.model === 'string' ? rec.model.trim() : '',
+  };
+}
+
+/** User-defined endpoints (JSON array under CUSTOM_ENDPOINTS_KEY). Never throws. */
+export async function getCustomEndpoints(): Promise<CustomEndpoint[]> {
+  const raw = await getStoredString(CUSTOM_ENDPOINTS_KEY);
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const out: CustomEndpoint[] = [];
+    for (const e of parsed) {
+      const norm = normalizeCustomEndpoint(e);
+      if (norm) out.push(norm);
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export async function setCustomEndpoints(endpoints: CustomEndpoint[]): Promise<void> {
+  const clean: CustomEndpoint[] = [];
+  for (const e of endpoints ?? []) {
+    const norm = normalizeCustomEndpoint(e);
+    if (norm) clean.push(norm);
+  }
+  await setStoredString(CUSTOM_ENDPOINTS_KEY, JSON.stringify(clean));
+}
+
+/** Optional per-endpoint API key (undefined when unset). Mirrors getApiKey. */
+export async function getCustomEndpointKey(id: string): Promise<string | undefined> {
+  const v = await getStoredString(customEndpointKeyFor(id));
+  return v || undefined;
+}
+
+export async function setCustomEndpointKey(id: string, key: string): Promise<void> {
+  await setStoredString(customEndpointKeyFor(id), key);
+}
+
+/** Per-provider model override (undefined when unset). Empty string clears it. */
+export async function getProviderModelOverride(provider: string): Promise<string | undefined> {
+  const v = await getStoredString(modelOverrideKeyFor(provider));
+  return v || undefined;
+}
+
+export async function setProviderModelOverride(provider: string, model: string): Promise<void> {
+  await setStoredString(modelOverrideKeyFor(provider), model);
+}
+
 /** Providers usable right now: keyed cloud, stored custom endpoint, keyless local. */
 export async function listConfiguredProviders(): Promise<ProviderId[]> {
-  const out: ProviderId[] = [];
+  const out: ProviderRef[] = [];
   for (const p of PROVIDER_IDS) {
     if (p === 'custom-openai') {
       if (await getStoredString(CUSTOM_BASE_URL_KEY)) out.push(p);
@@ -323,7 +405,12 @@ export async function listConfiguredProviders(): Promise<ProviderId[]> {
       out.push(p);
     }
   }
-  return out;
+  for (const e of await getCustomEndpoints()) {
+    if (e.baseUrl) out.push(`custom:${e.id}`);
+  }
+  // Declared as ProviderId[] so existing consumers keep compiling; any
+  // `custom:<id>` entries are honored at runtime by generateWithProvider.
+  return out as ProviderId[];
 }
 
 /* ------------------------------------------------------------------ */
@@ -331,16 +418,20 @@ export async function listConfiguredProviders(): Promise<ProviderId[]> {
 /* ------------------------------------------------------------------ */
 
 export async function generateWithProvider(
-  provider: ProviderId,
+  provider: ProviderRef,
   messages: ChatMessage[],
   options: GenerateOptions = {},
 ): Promise<GenerateResult> {
-  const meta = PROVIDER_META[provider];
-  const key = (await getApiKey(provider)) ?? '';
+  if (provider.startsWith('custom:')) {
+    return generateCustomEndpoint(provider as `custom:${string}`, messages, options);
+  }
+  const pid = provider as ProviderId;
+  const meta = PROVIDER_META[pid];
+  const key = (await getApiKey(pid)) ?? '';
   if (meta.needsKey && !key) {
     throw new ProviderError(
       `No API key for ${meta.label}. Add one in AI Website Modifier settings.`,
-      provider,
+      pid,
       401,
       false,
     );
@@ -355,9 +446,42 @@ export async function generateWithProvider(
     case 'cohere':
       return generateCohere(key, messages, options);
     case 'openai-chat':
-      if (provider === 'azure-openai') return generateAzure(key, messages, options);
-      return generateOpenAIChat(provider, key, messages, options);
+      if (pid === 'azure-openai') return generateAzure(key, messages, options);
+      return generateOpenAIChat(pid, key, messages, options);
   }
+}
+
+/**
+ * User-defined endpoint (`custom:<id>`) over the OpenAI-chat protocol with
+ * that entry's baseUrl, stored key (optional), and model. Precedence:
+ * explicit options.model wins, then the per-provider override, then the
+ * entry model, then 'default'.
+ */
+async function generateCustomEndpoint(
+  provider: `custom:${string}`,
+  messages: ChatMessage[],
+  options: GenerateOptions,
+): Promise<GenerateResult> {
+  const id = provider.slice('custom:'.length);
+  const entry = (await getCustomEndpoints()).find((e) => e.id === id);
+  const base = options.baseUrl?.trim() || entry?.baseUrl || '';
+  if (!entry || !base) {
+    throw new ProviderError(
+      `No endpoint for custom provider "${id}". Add one in AI Website Modifier settings.`,
+      'custom-openai',
+      400,
+      false,
+    );
+  }
+  const key = (await getCustomEndpointKey(id)) ?? '';
+  const override = await getProviderModelOverride(provider);
+  const model = options.model ?? (override || entry.model || 'default');
+  const res = await generateOpenAIChat('custom-openai', key, messages, {
+    ...options,
+    baseUrl: base,
+    model,
+  });
+  return { ...res, provider: provider as ProviderId };
 }
 
 /**
@@ -494,7 +618,7 @@ async function generateOpenAIChat(
   messages: ChatMessage[],
   options: GenerateOptions,
 ): Promise<GenerateResult> {
-  const model = options.model ?? DEFAULT_MODELS[provider];
+  const model = options.model ?? ((await getProviderModelOverride(provider)) || DEFAULT_MODELS[provider]);
   const base = await resolveChatBase(provider, options);
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (key) headers.Authorization = `Bearer ${key}`;
@@ -546,7 +670,7 @@ async function generateAzure(
   options: GenerateOptions,
 ): Promise<GenerateResult> {
   // For Azure, `model` is the deployment name.
-  const model = options.model ?? DEFAULT_MODELS['azure-openai'];
+  const model = options.model ?? ((await getProviderModelOverride('azure-openai')) || DEFAULT_MODELS['azure-openai']);
   const base = options.baseUrl?.trim() || (await getStoredString(AZURE_BASE_URL_KEY));
   if (!base) {
     throw new ProviderError(
@@ -615,7 +739,7 @@ async function generateAnthropic(
   messages: ChatMessage[],
   options: GenerateOptions,
 ): Promise<GenerateResult> {
-  const model = options.model ?? DEFAULT_MODELS.anthropic;
+  const model = options.model ?? ((await getProviderModelOverride('anthropic')) || DEFAULT_MODELS.anthropic);
   const stream = Boolean(options.onToken);
   const { system, messages: anthropicMessages } = toAnthropicPayload(messages);
   const res = await fetch('https://api.anthropic.com/v1/messages', {
@@ -695,7 +819,7 @@ async function generateGemini(
   messages: ChatMessage[],
   options: GenerateOptions,
 ): Promise<GenerateResult> {
-  const model = options.model ?? DEFAULT_MODELS.gemini;
+  const model = options.model ?? ((await getProviderModelOverride('gemini')) || DEFAULT_MODELS.gemini);
   const stream = Boolean(options.onToken);
   const system = messages
     .filter((m) => m.role === 'system')
@@ -780,7 +904,7 @@ async function generateOllama(
   messages: ChatMessage[],
   options: GenerateOptions,
 ): Promise<GenerateResult> {
-  const model = options.model ?? (await getOllamaModel());
+  const model = options.model ?? ((await getProviderModelOverride('ollama')) || (await getOllamaModel()));
   const base = options.baseUrl?.trim() || (await getProviderBaseUrl('ollama'));
   const stream = Boolean(options.onToken);
   const res = await fetch(`${base.replace(/\/+$/, '')}/api/chat`, {
@@ -834,7 +958,7 @@ async function generateCohere(
   messages: ChatMessage[],
   options: GenerateOptions,
 ): Promise<GenerateResult> {
-  const model = options.model ?? DEFAULT_MODELS.cohere;
+  const model = options.model ?? ((await getProviderModelOverride('cohere')) || DEFAULT_MODELS.cohere);
   const stream = Boolean(options.onToken);
   const preamble = messages
     .filter((m) => m.role === 'system')
@@ -892,6 +1016,60 @@ async function generateCohere(
       outputTokens: json.meta?.billed_units?.output_tokens,
     },
   };
+}
+
+/* --------------------- Dynamic local model lists ------------------ */
+
+/** Fetch with a ~5s timeout. Never throws: null on any failure. */
+async function fetchJsonWithTimeout(url: string, timeoutMs = 5000): Promise<unknown | null> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { signal: ctrl.signal });
+    if (!res.ok) return null;
+    return (await res.json()) as unknown;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Model tags installed in Ollama (`GET <base>/api/tags`). Returns [] on any
+ * failure (server down, timeout, bad payload) so callers simply fall back.
+ */
+export async function listOllamaModels(baseUrl?: string): Promise<string[]> {
+  const root = (baseUrl?.trim() || (await getProviderBaseUrl('ollama'))).replace(/\/+$/, '');
+  if (!root) return [];
+  const json = await fetchJsonWithTimeout(`${root}/api/tags`);
+  if (!json || typeof json !== 'object') return [];
+  const models = (json as { models?: unknown }).models;
+  if (!Array.isArray(models)) return [];
+  return models
+    .map((m) => (m && typeof m === 'object' && typeof (m as { name?: unknown }).name === 'string'
+      ? ((m as { name: string }).name.trim())
+      : ''))
+    .filter((n) => n.length > 0);
+}
+
+/**
+ * Models loaded in LM Studio (`GET <base>/models`). Returns [] on any
+ * failure so callers simply fall back.
+ */
+export async function listLMStudioModels(baseUrl?: string): Promise<string[]> {
+  const root = (baseUrl?.trim() || (await getProviderBaseUrl('lmstudio'))).replace(/\/+$/, '');
+  if (!root) return [];
+  const url = root.endsWith('/v1') ? `${root}/models` : `${root}/v1/models`;
+  const json = await fetchJsonWithTimeout(url);
+  if (!json || typeof json !== 'object') return [];
+  const data = (json as { data?: unknown }).data;
+  if (!Array.isArray(data)) return [];
+  return data
+    .map((m) => (m && typeof m === 'object' && typeof (m as { id?: unknown }).id === 'string'
+      ? ((m as { id: string }).id.trim())
+      : ''))
+    .filter((n) => n.length > 0);
 }
 
 /* ------------------------------ Stream helpers -------------------- */

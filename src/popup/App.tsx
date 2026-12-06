@@ -11,10 +11,12 @@ import type {
 } from './types';
 import {
   applySharedDesign,
+  cancelGenerate,
   clearPendingTarget,
   clearPreview,
   generateDesign,
   getActiveTab,
+  getGenerateProgress,
   getAuthStatus,
   getPendingTarget,
   getSharedDesigns,
@@ -69,6 +71,9 @@ export function App() {
   const [picking, setPicking] = useState(false);
 
   const [generating, setGenerating] = useState(false);
+  const [genProgress, setGenProgress] = useState<{ percent: number; status: string } | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const genCancelled = useRef(false);
   const [result, setResult] = useState<GenerateResult | null>(null);
   const [previewOn, setPreviewOn] = useState(false);
   const [previewBusy, setPreviewBusy] = useState(false);
@@ -194,14 +199,41 @@ export function App() {
     }
     setGenerating(true);
     setNotice(null);
+    setGenProgress({ percent: 0, status: 'starting' });
+    genCancelled.current = false;
+    const tabId = tab.id;
+    // In-flight guard: the 1s tick must never stack overlapping 8s-timeout
+    // progress calls (a slow worker would pile them up without bound).
+    let pollBusy = false;
+    const poll = window.setInterval(() => {
+      if (pollBusy) return;
+      pollBusy = true;
+      void getGenerateProgress(tabId)
+        .then((p) => {
+          const pct = p?.progress;
+          const percent = typeof pct?.percent === 'number' ? pct.percent : undefined;
+          const status = typeof pct?.status === 'string' ? pct.status : undefined;
+          if (percent !== undefined || status !== undefined) {
+            setGenProgress({
+              percent: typeof percent === 'number' ? Math.max(0, Math.min(100, Math.round(percent))) : 0,
+              status: status ?? 'working',
+            });
+          }
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          pollBusy = false;
+        });
+    }, 1000);
     try {
       const generated = await generateDesign({
         prompt: trimmed,
         mode,
         site,
         selector: target?.selector,
-        tabId: tab.id,
+        tabId,
       });
+      if (genCancelled.current) return;
       setResult(generated);
       if (!generated.css.trim()) {
         setPreviewOn(false);
@@ -222,9 +254,27 @@ export function App() {
         });
       }
     } catch (err) {
-      setNotice({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
+      if (genCancelled.current || (err instanceof Error && err.message === 'Generation cancelled.')) {
+        setNotice({ kind: 'info', text: 'Generation cancelled.' });
+      } else {
+        setNotice({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
+      }
     } finally {
+      window.clearInterval(poll);
+      setGenProgress(null);
+      setCancelling(false);
       setGenerating(false);
+    }
+  };
+
+  const handleCancelGenerate = async (): Promise<void> => {
+    if (!tab || !generating || cancelling) return;
+    setCancelling(true);
+    genCancelled.current = true;
+    try {
+      await cancelGenerate(tab.id);
+    } catch {
+      /* timed-out cancels still stop the local wait */
     }
   };
 
@@ -506,6 +556,8 @@ export function App() {
             <GenerateBar
               canGenerate={canGenerate}
               generating={generating}
+              progress={genProgress}
+              cancelling={cancelling}
               hasResult={result !== null && result.css.trim().length > 0}
               previewOn={previewOn}
               previewBusy={previewBusy}
@@ -513,6 +565,7 @@ export function App() {
               canUndo={versions.length > 0 && site !== undefined}
               undoing={undoing}
               onGenerate={() => void handleGenerate()}
+              onCancel={() => void handleCancelGenerate()}
               onPreviewChange={(showAfter) => void handlePreviewChange(showAfter)}
               onSave={() => void handleSave()}
               onUndo={() => void handleUndo()}

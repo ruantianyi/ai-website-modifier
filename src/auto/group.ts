@@ -118,17 +118,6 @@ export async function closeAllOwnedTabs(): Promise<number> {
   return closed;
 }
 
-/** Activate a tab (driven tabs stay visible — background tabs look bottish). */
-export async function activateTab(tabId: number): Promise<void> {
-  const { tabs } = apis();
-  if (!tabs || typeof tabs.update !== 'function') return;
-  try {
-    await tabs.update(tabId, { active: true });
-  } catch {
-    /* tab gone */
-  }
-}
-
 /** Current URL of a tab (null when unreadable). */
 export async function tabUrl(tabId: number): Promise<string | null> {
   const { tabs } = apis();

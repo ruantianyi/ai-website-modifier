@@ -67,16 +67,16 @@ export function PerSiteSection({ settings, update }: Props) {
     <Section
       id="per-site"
       title="Per-Site Rules"
-      description="Override ReStyle behavior per website. Rules beat the global defaults."
+      description="Override extension behavior per website. Rules beat the global defaults."
     >
       <SettingRow
-        label="ReStyle enabled by default"
+        label="Restyling enabled by default"
         hint="Applies to sites without an explicit rule below."
         htmlFor="ps-default"
         control={
           <Toggle
             id="ps-default"
-            label="ReStyle enabled by default"
+            label="Restyling enabled by default"
             checked={s.defaultEnabled}
             onChange={(v) => update('perSite', { defaultEnabled: v })}
           />
@@ -102,7 +102,7 @@ export function PerSiteSection({ settings, update }: Props) {
             <thead>
               <tr className="border-b border-zinc-800 bg-zinc-950 text-xs uppercase tracking-wide text-zinc-500">
                 <th className="px-3 py-2 font-semibold">Site</th>
-                <th className="px-3 py-2 font-semibold">ReStyle</th>
+                <th className="px-3 py-2 font-semibold">Restyle</th>
                 <th className="px-3 py-2 font-semibold">Auto-Heal</th>
                 <th className="px-3 py-2 font-semibold">AdBlock</th>
                 <th className="px-3 py-2 font-semibold">Note</th>
@@ -116,7 +116,7 @@ export function PerSiteSection({ settings, update }: Props) {
                 <tr key={site.host} className="border-b border-zinc-800/60 last:border-0">
                   <td className="px-3 py-2 font-mono text-xs text-zinc-200">{site.host}</td>
                   <td className="px-3 py-2">
-                    <Toggle label={`ReStyle on ${site.host}`} checked={site.restyleEnabled} onChange={(v) => patchSite(site.host, { restyleEnabled: v })} />
+                    <Toggle label={`Restyle on ${site.host}`} checked={site.restyleEnabled} onChange={(v) => patchSite(site.host, { restyleEnabled: v })} />
                   </td>
                   <td className="px-3 py-2">
                     <Toggle label={`Auto-Heal on ${site.host}`} checked={site.autoHeal} onChange={(v) => patchSite(site.host, { autoHeal: v })} />

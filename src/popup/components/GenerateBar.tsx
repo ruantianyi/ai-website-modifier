@@ -1,6 +1,13 @@
+export interface GenerateProgress {
+  percent: number;
+  status: string;
+}
+
 interface GenerateBarProps {
   canGenerate: boolean;
   generating: boolean;
+  progress: GenerateProgress | null;
+  cancelling: boolean;
   hasResult: boolean;
   previewOn: boolean;
   previewBusy: boolean;
@@ -8,14 +15,25 @@ interface GenerateBarProps {
   canUndo: boolean;
   undoing: boolean;
   onGenerate: () => void;
+  onCancel: () => void;
   onPreviewChange: (showAfter: boolean) => void;
   onSave: () => void;
   onUndo: () => void;
 }
 
+function friendlyStatus(status: string): string {
+  const s = status.toLowerCase();
+  if (s.includes('download')) return 'Downloading the on-device model (one-time)…';
+  if (s.includes('load') || s.includes('ready')) return 'Loading the on-device model…';
+  if (s.includes('generat')) return 'Generating your restyle…';
+  return status.charAt(0).toUpperCase() + status.slice(1) + '…';
+}
+
 export function GenerateBar({
   canGenerate,
   generating,
+  progress,
+  cancelling,
   hasResult,
   previewOn,
   previewBusy,
@@ -23,6 +41,7 @@ export function GenerateBar({
   canUndo,
   undoing,
   onGenerate,
+  onCancel,
   onPreviewChange,
   onSave,
   onUndo,
@@ -45,6 +64,39 @@ export function GenerateBar({
       >
         {generating ? 'Generating…' : 'Generate'}
       </button>
+      {generating && (
+        <div className="rounded-lg bg-zinc-900 px-2.5 py-2 ring-1 ring-zinc-700">
+          <div className="flex items-center justify-between gap-2">
+            <p className="truncate text-xs text-zinc-300" role="status">
+              {progress ? friendlyStatus(progress.status) : 'Starting…'}
+            </p>
+            <span className="shrink-0 font-mono text-[11px] text-zinc-400">
+              {progress ? `${progress.percent}%` : '…'}
+            </span>
+          </div>
+          <div
+            className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-zinc-800"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={progress ? progress.percent : 0}
+            aria-label="Generation progress"
+          >
+            <div
+              className="h-full rounded-full bg-violet-500 transition-all"
+              style={{ width: `${progress ? progress.percent : 0}%` }}
+            />
+          </div>
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={cancelling}
+            className="mt-1.5 w-full rounded-md bg-zinc-800 px-2 py-1 text-xs font-semibold text-zinc-200 hover:bg-zinc-700 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {cancelling ? 'Cancelling…' : 'Cancel'}
+          </button>
+        </div>
+      )}
       <div className="flex gap-1.5">
         <div
           role="group"

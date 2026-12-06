@@ -10,7 +10,8 @@ Version 0.1.0 · Manifest V3 · Chrome + Firefox · local-first (works fully off
 
 - **1-prompt UI fix** — popup prompt box + click-any-element picker (whole-page or
   single-element mode). The AI reads your prompt, a cleaned DOM snapshot, and a
-  screenshot, then generates CSS (safe, limited JS only when CSS cannot do it).
+  screenshot, then generates CSS (any JS the model suggests is shown in the UI
+  but never applied — CSS only, by design).
 - **Live preview** — Before/After toggle, Undo, and a *Don't break the site*
   gate: if a fix hides a login, checkout, or video control, it warns and
   auto-repairs the CSS instead of applying it.
@@ -35,8 +36,9 @@ Version 0.1.0 · Manifest V3 · Chrome + Firefox · local-first (works fully off
   Transformers.js with clear RAM tiers (2–4 / 4–8 / 8–16 / 16+ GB), download
   size/progress, and over-RAM warnings. Weak local output auto-falls back to
   your cloud keys when configured.
-- **Accounts + sharing (optional)** — private by default; sign in (Google or
-  email) only for cross-device sync and publishing. Public gallery with site,
+- **Accounts + sharing (optional)** — private by default; sign in (email code
+  in the extension, Google or email on the dashboard) only for cross-device
+  sync and publishing. Public gallery with site,
   prompt, before/after shots, author, installs, rating, still-works votes,
   and versions. In-extension Top-3 for the current site, plus **Ask AI to
   find a public mod** — describe what you want and the AI picks the best
@@ -50,7 +52,10 @@ Version 0.1.0 · Manifest V3 · Chrome + Firefox · local-first (works fully off
   cursor inaccuracy and no teleports, typing rhythm with corrected typos
   (or paste), ≤15px scroll inaccuracy, idle micro-drifts, human-like breaks
   up to a minute every 5–15 minutes, and zero artifacts or automation
-  metadata in driven tabs. Hard rails: never touches passwords, logins,
+  metadata in driven tabs. Driven tabs also masquerade as active and
+  focused to the website (visibility, focus, idle state) while you keep
+  working in other windows — OS focus never leaves what you are doing.
+  Hard rails: never touches passwords, logins,
   payments, or captchas. Manage it in Settings → Auto Browse.
 
 ## Install (load unpacked)
@@ -80,7 +85,7 @@ npm run dev          # watch-mode rebuild into dist/
 npm run build        # Chrome/production build into dist/
 npm run build:firefox# Firefox build into dist-firefox/
 npm run typecheck    # tsc --noEmit (must be clean)
-npm test             # vitest unit suite (119 tests)
+npm test             # vitest unit suite (210+ tests)
 npm run smoke        # validate build output (manifest, pages, rulesets)
 npm run icons        # regenerate extension icons (dependency-free)
 ```
@@ -97,15 +102,29 @@ cd dashboard && npm run build                  # production build
 ### Bring your own key (any provider)
 
 1. Open the popup → **Settings** → **AI Model**.
-2. Toggle on any provider, paste its key, done. Optional: set custom endpoint
-   URLs (custom OpenAI-compatible, Azure, Ollama, LM Studio).
+2. Toggle on any provider, paste its key, done. Type any model name to
+   search a built-in database of dozens of models and pick it — or add
+   **unlimited custom endpoints** (custom OpenAI-compatible, Azure, Ollama,
+   LM Studio), each with its own keys, and reorder them by priority.
+   Per-model keys and endpoint overrides are supported per provider.
 3. With several keys saved, Auto mode tries them in your priority order until
-   one succeeds. Keys live only in `chrome.storage.local` (`restyle_key_*`).
+   one succeeds. Keys live only in `chrome.storage.local` (`restyle_key_*`,
+   `restyle_custom_key_*`, `restyle_model_*`).
 
 ### Local models (no key, offline)
 
-Pick a model in **Settings → AI Model → Local model**. The app recommends by
-your device's RAM tier and warns when a model needs more RAM than you have.
+Type to search **Settings → AI Model → Local model**: 21 models from
+135M to 9B covering ~300 MB to ~5.5 GB downloads (plus
+Chrome built-in Nano when available). The app recommends by your device's
+RAM tier and warns when a model needs more RAM than you have. Downloads
+show size, progress, and a Cancel button; a failed or cancelled download
+leaves nothing behind — weights re-download from the source on demand.
+Tiny models (quality ≤ 2) go compact-first — a short prompt with a
+ranked 6-selector menu (body/html excluded unless the prompt targets the
+whole page) — capped at 256 tokens and browser-tuned sampling (0.2):
+single-threaded WASM manages a few seconds per token, so the cap keeps
+runs inside the 60-minute generation ceiling, and the menu plus
+deterministic sampling keep 1B output on the rails.
 With no keys and no local model, generation explains exactly what to set up.
 
 How it works, all inside the extension (no programs to install on your PC):
@@ -170,7 +189,7 @@ src/
   storage/           typed chrome.storage.local layer + rules + versions
 backend/supabase/    schema.sql, user-styles migration, client, publish scanner
 dashboard/           Vite + React webpage: gallery, publishing, extension control
-tests/               vitest unit tests (119)
+tests/               vitest unit tests (210+)
 scripts/             build.mjs, smoke.mjs, make-icons.mjs
 docs/                manual QA checklist
 ```

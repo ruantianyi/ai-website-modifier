@@ -1,11 +1,11 @@
 /**
  * AI Website Modifier — offscreen bridge (service-worker side).
  *
- * The Transformers.js engine cannot run in an MV3 service worker (no
- * URL.createObjectURL, 30s idle kills vs multi-minute CPU inference), so it
- * lives in an offscreen document with full window APIs. This module owns
- * that document's lifecycle and relays one request at a time over a
- * long-lived port (the open port also keeps the worker alive mid-run).
+ * The on-device engines (Transformers.js WASM, WebLLM GPU) cannot run in an
+ * MV3 service worker (no URL.createObjectURL, 30s idle kills vs multi-minute
+ * inference), so they live behind an offscreen document with full window
+ * APIs. This module owns that document's lifecycle and relays one request
+ * at a time over a long-lived port.
  *
  * No dependency on @types/chrome: minimal structural interfaces only.
  */
@@ -47,10 +47,10 @@ function chromeApi(): ChromeForBridge {
 }
 
 export class OffscreenBridgeError extends Error {
-  readonly code: 'UNSUPPORTED' | 'SETUP_FAILED' | 'REMOTE_FAILED' | 'ABORTED' | 'DISCONNECTED';
+  readonly code: 'UNSUPPORTED' | 'SETUP_FAILED' | 'REMOTE_FAILED' | 'ABORTED' | 'DISCONNECTED' | 'TIMEOUT';
   constructor(
     message: string,
-    code: 'UNSUPPORTED' | 'SETUP_FAILED' | 'REMOTE_FAILED' | 'ABORTED' | 'DISCONNECTED',
+    code: 'UNSUPPORTED' | 'SETUP_FAILED' | 'REMOTE_FAILED' | 'ABORTED' | 'DISCONNECTED' | 'TIMEOUT',
   ) {
     super(message);
     this.name = 'OffscreenBridgeError';
@@ -65,6 +65,8 @@ export interface RemoteGenerateArgs {
   prompt: string;
   maxTokens?: number;
   temperature?: number;
+  /** False forces greedy decoding (tiny models: determinism over variety). */
+  doSample?: boolean;
   signal?: AbortSignal;
   onProgress?: ProgressCallback;
 }
@@ -97,7 +99,7 @@ export async function ensureOffscreenDocument(): Promise<void> {
       url: api.runtime.getURL(OFFSCREEN_PATH),
       reasons: ['BLOBS'],
       justification:
-        'Run the bundled on-device language model (Transformers.js + WebAssembly) for local restyle generation.',
+        'Run the bundled on-device language models (Transformers.js + WebAssembly, WebLLM + WebGPU) for local restyle generation.',
     });
   } catch (err) {
     throw new OffscreenBridgeError(
@@ -107,18 +109,33 @@ export async function ensureOffscreenDocument(): Promise<void> {
   }
 }
 
+/** Upper bound per request: just above the popup's 60-minute ceiling. */
+export const BRIDGE_RUN_TIMEOUT_MS = 65 * 60 * 1000;
+
 // One pipeline, one request at a time: chain onto the tail.
 let tail: Promise<unknown> = Promise.resolve();
 
-/** Run one Transformers.js generation inside the offscreen document. */
-export function runTransformersRemote(args: RemoteGenerateArgs): Promise<string> {
-  const run = tail.then(() => runOnce(args));
+function enqueue<T>(run: () => Promise<T>): Promise<T> {
+  const started = tail.then(run);
   // The chain itself must never reject (a failure must not wedge later runs).
-  tail = run.catch(() => undefined);
-  return run;
+  tail = started.catch(() => undefined);
+  return started;
 }
 
-async function runOnce(args: RemoteGenerateArgs): Promise<string> {
+/** Run one Transformers.js generation inside the offscreen document. */
+export function runTransformersRemote(args: RemoteGenerateArgs): Promise<string> {
+  return enqueue(() => runOnce('generate', args));
+}
+
+/** Run one WebLLM (GPU) generation inside the offscreen document. */
+export function runWebLLMRemote(args: RemoteGenerateArgs & { system?: string }): Promise<string> {
+  return enqueue(() => runOnce('webllm', args));
+}
+
+async function runOnce(
+  kind: 'generate' | 'webllm',
+  args: RemoteGenerateArgs & { system?: string },
+): Promise<string> {
   if (args.signal?.aborted) {
     throw new OffscreenBridgeError('generateFix aborted.', 'ABORTED');
   }
@@ -135,6 +152,7 @@ async function runOnce(args: RemoteGenerateArgs): Promise<string> {
     const finish = (err?: OffscreenBridgeError, text?: string): void => {
       if (settled) return;
       settled = true;
+      clearWatchdog();
       try {
         port.disconnect();
       } catch {
@@ -142,6 +160,37 @@ async function runOnce(args: RemoteGenerateArgs): Promise<string> {
       }
       if (err) reject(err);
       else resolve(text ?? '');
+    };
+    // Keepalive note: multi-minute CPU inference produces no progress
+    // traffic between weight-load and first token. The offscreen document
+    // (which has no idle kill) posts an 'alive' message every 10s for the
+    // whole run; each receipt counts as worker activity and holds this
+    // worker alive. The timer deliberately lives offscreen — a suspended
+    // worker freezes its own timers, so an SW-side ping would stop exactly
+    // when it is needed. Unknown reply types ('alive') are ignored below.
+    // Backstop: a run that never settles must reject (and disconnect its
+    // port via finish) instead of wedging this request and, through the
+    // tail, every later one. The ceiling sits above the popup's 60 minutes
+    // so legitimate slow runs always finish first.
+    const watchdog =
+      typeof setTimeout === 'function'
+        ? setTimeout(() => {
+            finish(
+              new OffscreenBridgeError(
+                `On-device AI timed out after ${Math.round(BRIDGE_RUN_TIMEOUT_MS / 60000)} minutes.`,
+                'TIMEOUT',
+              ),
+            );
+          }, BRIDGE_RUN_TIMEOUT_MS)
+        : undefined;
+    const clearWatchdog = (): void => {
+      if (watchdog !== undefined) {
+        try {
+          clearTimeout(watchdog);
+        } catch {
+          /* already fired */
+        }
+      }
     };
     const onAbort = (): void => {
       finish(new OffscreenBridgeError('generateFix aborted.', 'ABORTED'));
@@ -188,26 +237,37 @@ async function runOnce(args: RemoteGenerateArgs): Promise<string> {
     });
     port.postMessage({
       id,
-      kind: 'generate',
+      kind,
       modelId: args.modelId,
       ...(typeof args.task === 'string' ? { task: args.task } : {}),
       ...(typeof args.dtype === 'string' ? { dtype: args.dtype } : {}),
+      ...(typeof args.system === 'string' ? { system: args.system } : {}),
       prompt: args.prompt,
       ...(typeof args.maxTokens === 'number' ? { maxTokens: args.maxTokens } : {}),
       ...(typeof args.temperature === 'number' ? { temperature: args.temperature } : {}),
+      ...(typeof args.doSample === 'boolean' ? { doSample: args.doSample } : {}),
     });
   });
 }
 
 /** Drop the offscreen pipeline (fire-and-forget; safe when unsupported). */
 export async function unloadTransformersRemote(): Promise<void> {
+  await unloadRemote('unload');
+}
+
+/** Drop the offscreen WebLLM engine (fire-and-forget; safe when unsupported). */
+export async function unloadWebLLMRemote(): Promise<void> {
+  await unloadRemote('unload-webllm');
+}
+
+async function unloadRemote(kind: string): Promise<void> {
   try {
     const api = chromeApi();
     if (!api.offscreen?.hasDocument || !(await api.offscreen.hasDocument())) return;
     const connect = api.runtime?.connect;
     if (!connect) return;
     const port = connect({ name: OFFSCREEN_PORT });
-    port.postMessage({ id: `unload-${Date.now().toString(36)}`, kind: 'unload' });
+    port.postMessage({ id: `unload-${Date.now().toString(36)}`, kind });
     setTimeout(() => {
       try {
         port.disconnect();

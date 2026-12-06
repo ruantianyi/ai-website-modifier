@@ -1,10 +1,15 @@
 import { useEffect, useState } from 'react';
 import type { AiMode, AiModelSettings, BuiltinAIMode } from '../../shared/settings';
+
+function endpointId(): string {
+  return `ep-${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`;
+}
 import { useV1Section } from '../../shared/useSettings';
 import { Section, SettingRow } from '../components/Section';
 import { ApiKeyField, Select, Slider, StoreStatusLine, TextField, Toggle } from '../components/controls';
-import { OLLAMA_MODEL_TIERS, PROVIDER_IDS, PROVIDER_META, getApiKey, setApiKey, setOllamaModel, setProviderBaseUrl } from '../../ai/providers';
-import type { ProviderId } from '../../ai/providers';
+import { OLLAMA_MODEL_TIERS, PROVIDER_IDS, PROVIDER_META, getApiKey, getCustomEndpointKey, getProviderModelOverride, listLMStudioModels, listOllamaModels, setApiKey, setCustomEndpointKey, setCustomEndpoints, setOllamaModel, setProviderBaseUrl, setProviderModelOverride } from '../../ai/providers';
+import type { CustomEndpoint, ProviderId } from '../../ai/providers';
+import { ModelSearchBox } from '../components/ModelSearchBox';
 import {
   MODEL_CATALOG,
   RAM_TIER_LABELS,
@@ -60,7 +65,10 @@ export function AIModelSection() {
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [nanoStatus, setNanoStatus] = useState('Checking…');
   const [nanoAvailable, setNanoAvailable] = useState(false);
-  const [ollamaCustomMode, setOllamaCustomMode] = useState(false);
+  const [modelOverrides, setModelOverrides] = useState<Record<string, string>>({});
+  const [customKeys, setCustomKeys] = useState<Record<string, boolean>>({});
+  const [newLabel, setNewLabel] = useState('');
+  const [newUrl, setNewUrl] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -73,10 +81,28 @@ export function AIModelSection() {
       });
       setKeyState(next);
     });
+    void Promise.all(PROVIDER_IDS.map((id) => getProviderModelOverride(id).catch(() => undefined))).then(
+      (models) => {
+        if (cancelled) return;
+        const next: Record<string, string> = {};
+        PROVIDER_IDS.forEach((id, i) => {
+          if (models[i]) next[id] = models[i] as string;
+        });
+        setModelOverrides(next);
+      },
+    );
     return () => {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (!settings) return;
+    for (const e of settings.customEndpoints ?? []) {
+      void refreshCustomKey(e.id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings?.customEndpoints]);
 
   useEffect(() => {
     let cancelled = false;
@@ -140,14 +166,72 @@ export function AIModelSection() {
   };
 
   const ollamaTier = OLLAMA_MODEL_TIERS.find((t) => t.id === s.ollamaModel);
-  const ollamaInCatalog = ollamaTier !== undefined;
-  const ollamaShowCustom = ollamaCustomMode || !ollamaInCatalog;
   const ollamaRamWarn =
     deviceGB !== null && ollamaTier !== undefined && deviceGB < ollamaTier.minRamGB;
 
   const saveOllamaModel = (tag: string) => {
     save({ ollamaModel: tag });
     void setOllamaModel(tag).catch(() => undefined);
+  };
+
+  const saveModelOverride = (provider: string, tag: string) => {
+    void setProviderModelOverride(provider, tag).then(() => {
+      setModelOverrides((prev) => {
+        if (!tag) {
+          const next = { ...prev };
+          delete next[provider];
+          return next;
+        }
+        return { ...prev, [provider]: tag };
+      });
+    }).catch(() => undefined);
+  };
+
+  const saveCustomEndpoints = (list: CustomEndpoint[]) => {
+    save({ customEndpoints: list });
+    void setCustomEndpoints(list).catch(() => undefined);
+  };
+
+  const refreshCustomKey = (id: string) => {
+    void getCustomEndpointKey(id)
+      .then((key) => setCustomKeys((prev) => ({ ...prev, [id]: key !== undefined && key !== '' })))
+      .catch(() => undefined);
+  };
+
+  const newUrlValid = (() => {
+    try {
+      const u = new URL(newUrl.trim());
+      return u.protocol === 'http:' || u.protocol === 'https:';
+    } catch {
+      return false;
+    }
+  })();
+
+  const addCustomEndpoint = () => {
+    const baseUrl = newUrl.trim();
+    if (!newUrlValid) return;
+    let host = baseUrl;
+    try {
+      host = new URL(baseUrl).host || baseUrl;
+    } catch {
+      /* keep raw text as the label fallback */
+    }
+    const entry: CustomEndpoint = {
+      id: endpointId(),
+      label: newLabel.trim() || host.slice(0, 60),
+      baseUrl,
+      model: '',
+    };
+    saveCustomEndpoints([...(s.customEndpoints ?? []), entry]);
+    setNewLabel('');
+    setNewUrl('');
+  };
+
+  const deleteCustomEndpoint = (id: string) => {
+    saveCustomEndpoints((s.customEndpoints ?? []).filter((e) => e.id !== id));
+    void setCustomEndpointKey(id, '').catch(() => undefined);
+    void setProviderModelOverride(`custom:${id}`, '').catch(() => undefined);
+    save({ preferredOrder: s.preferredOrder.filter((p) => p !== `custom:${id}`) });
   };
 
   // Endpoint URLs live in v1 AND in the provider layer's endpoint store
@@ -193,8 +277,10 @@ export function AIModelSection() {
             const enabled = s.preferredOrder.includes(id);
             const rank = s.preferredOrder.indexOf(id);
             const needsKey = providerNeedsKeyField(id);
+            const showModelBox = enabled && id !== 'ollama';
             return (
-              <div key={id} className="flex flex-wrap items-center justify-between gap-2">
+              <div key={id} className="flex flex-col gap-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Toggle label={`Enable ${meta.label}`} checked={enabled} onChange={(on) => toggleProvider(id, on)} />
                   {enabled && (
@@ -254,6 +340,32 @@ export function AIModelSection() {
                   <span className="text-xs text-zinc-500">Runs locally — no API key required.</span>
                 )}
               </div>
+              {showModelBox && (
+                <div className="flex flex-wrap items-center gap-2 pl-1">
+                  <span className="text-xs text-zinc-500">Model:</span>
+                  <ModelSearchBox
+                    id={`ai-model-${id}`}
+                    label={`${meta.label} model`}
+                    provider={id}
+                    value={modelOverrides[id] ?? ''}
+                    placeholder={meta.defaultModel}
+                    dynamic={id === 'lmstudio' ? () => listLMStudioModels(s.lmStudioBaseUrl || undefined) : undefined}
+                    onPick={(tag) => saveModelOverride(id, tag)}
+                  />
+                  {modelOverrides[id] && (
+                    <button
+                      type="button"
+                      aria-label={`Reset ${meta.label} model to default`}
+                      title="Reset to default model"
+                      onClick={() => saveModelOverride(id, '')}
+                      className="rounded bg-zinc-800 px-1.5 py-0.5 text-[11px] text-zinc-300 hover:bg-zinc-700"
+                    >
+                      ✕ default
+                    </button>
+                  )}
+                </div>
+              )}
+              </div>
             );
           })}
         </div>
@@ -310,41 +422,18 @@ export function AIModelSection() {
           />
           <SettingRow
             label="Ollama model"
-            hint={`Tag must be pulled first: ollama pull ${s.ollamaModel || 'llama3.1'}. Smaller tags fit small machines; larger tags restyle better. Fully offline after the pull.`}
+            hint={`Tag must be pulled first: ollama pull ${s.ollamaModel || 'llama3.1'}. Type to search tiers, your pulled tags, or any custom tag. Fully offline after the pull.`}
             htmlFor="ai-ollama-model"
             control={
-              <span className="flex flex-col gap-1.5">
-                <Select
-                  id="ai-ollama-model"
-                  label="Ollama model"
-                  value={ollamaShowCustom ? '__custom' : s.ollamaModel}
-                  options={[
-                    ...OLLAMA_MODEL_TIERS.map((t) => ({
-                      value: t.id,
-                      label: `${t.id} — ${t.pullSize} · needs ${t.minRamGB}+ GB RAM · quality ${t.quality}/5`,
-                    })),
-                    { value: '__custom', label: 'Custom tag…' },
-                  ]}
-                  onChange={(v) => {
-                    if (v === '__custom') {
-                      setOllamaCustomMode(true);
-                    } else {
-                      setOllamaCustomMode(false);
-                      saveOllamaModel(v);
-                    }
-                  }}
-                />
-                {ollamaShowCustom && (
-                  <TextField
-                    id="ai-ollama-model-custom"
-                    label="Custom Ollama model tag"
-                    value={s.ollamaModel}
-                    placeholder="llama3.1"
-                    mono
-                    onChange={(v) => saveOllamaModel(v)}
-                  />
-                )}
-              </span>
+              <ModelSearchBox
+                id="ai-ollama-model"
+                label="Ollama model"
+                provider="ollama"
+                value={s.ollamaModel}
+                placeholder="llama3.1 — or type any pulled tag"
+                dynamic={() => listOllamaModels(s.ollamaBaseUrl || undefined)}
+                onPick={(tag) => saveOllamaModel(tag)}
+              />
             }
           />
           {ollamaTier && (
@@ -373,6 +462,141 @@ export function AIModelSection() {
               />
             }
           />
+        </div>
+      </div>
+
+      <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-3">
+        <p className="text-sm font-medium text-zinc-200">My endpoints (as many as you want)</p>
+        <p className="mt-0.5 text-xs text-zinc-500">
+          Add any number of OpenAI-compatible servers — each with its own URL, key, and model.
+          Toggle them into the priority order above like any provider.
+        </p>
+        <div className="mt-3 space-y-3">
+          {(s.customEndpoints ?? []).map((e) => {
+            const ref = `custom:${e.id}`;
+            const enabled = s.preferredOrder.includes(ref);
+            const rank = s.preferredOrder.indexOf(ref);
+            return (
+              <div key={e.id} className="flex flex-col gap-1.5 rounded-lg border border-zinc-800 p-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Toggle label={`Enable ${e.label}`} checked={enabled} onChange={(on) => toggleProvider(ref, on)} />
+                    {enabled && (
+                      <span className="flex flex-col gap-0.5">
+                        <button
+                          type="button"
+                          aria-label={`Move ${e.label} up`}
+                          disabled={rank === 0}
+                          onClick={() => moveProvider(ref, -1)}
+                          className="rounded bg-zinc-800 px-1.5 text-[10px] leading-tight text-zinc-300 hover:bg-zinc-700 disabled:opacity-30"
+                        >
+                          ▲
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Move ${e.label} down`}
+                          disabled={rank === s.preferredOrder.length - 1}
+                          onClick={() => moveProvider(ref, 1)}
+                          className="rounded bg-zinc-800 px-1.5 text-[10px] leading-tight text-zinc-300 hover:bg-zinc-700 disabled:opacity-30"
+                        >
+                          ▼
+                        </button>
+                      </span>
+                    )}
+                    <div>
+                      <p className="text-sm font-medium text-zinc-200">
+                        {enabled && <span className="mr-1.5 font-mono text-xs text-zinc-500">#{rank + 1}</span>}
+                        {e.label}
+                      </p>
+                      <p className="font-mono text-[11px] text-zinc-500">{e.baseUrl}</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={`Delete endpoint ${e.label}`}
+                    onClick={() => {
+                      if (window.confirm(`Delete endpoint "${e.label}"?`)) deleteCustomEndpoint(e.id);
+                    }}
+                    className="rounded bg-zinc-800 px-2 py-1 text-xs font-semibold text-red-300 hover:bg-zinc-700"
+                  >
+                    Delete
+                  </button>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <TextField
+                    id={`ai-ep-label-${e.id}`}
+                    label="Endpoint name"
+                    value={e.label}
+                    maxLength={60}
+                    onChange={(v) => saveCustomEndpoints((s.customEndpoints ?? []).map((x) => (x.id === e.id ? { ...x, label: v } : x)))}
+                  />
+                  <TextField
+                    id={`ai-ep-url-${e.id}`}
+                    label="Endpoint base URL"
+                    value={e.baseUrl}
+                    placeholder="https://my-proxy.example.com/v1"
+                    mono
+                    onChange={(v) => saveCustomEndpoints((s.customEndpoints ?? []).map((x) => (x.id === e.id ? { ...x, baseUrl: v } : x)))}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs text-zinc-500">Model:</span>
+                  <ModelSearchBox
+                    id={`ai-ep-model-${e.id}`}
+                    label={`${e.label} model`}
+                    provider="custom-openai"
+                    value={e.model}
+                    placeholder="default"
+                    onPick={(tag) => saveCustomEndpoints((s.customEndpoints ?? []).map((x) => (x.id === e.id ? { ...x, model: tag } : x)))}
+                  />
+                  <ApiKeyField
+                    label={`${e.label} API key`}
+                    hasKey={customKeys[e.id] ?? false}
+                    saving={savingKey === `custom:${e.id}`}
+                    onSave={(key) => {
+                      setSavingKey(`custom:${e.id}`);
+                      void setCustomEndpointKey(e.id, key)
+                        .then(() => refreshCustomKey(e.id))
+                        .finally(() => setSavingKey(null));
+                    }}
+                    onClear={() => {
+                      setSavingKey(`custom:${e.id}`);
+                      void setCustomEndpointKey(e.id, '')
+                        .then(() => refreshCustomKey(e.id))
+                        .finally(() => setSavingKey(null));
+                    }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+          <div className="flex flex-wrap items-end gap-2 rounded-lg border border-dashed border-zinc-700 p-2">
+            <TextField
+              id="ai-ep-new-label"
+              label="New endpoint name"
+              value={newLabel}
+              maxLength={60}
+              placeholder="My proxy"
+              onChange={setNewLabel}
+            />
+            <TextField
+              id="ai-ep-new-url"
+              label="New endpoint base URL"
+              value={newUrl}
+              placeholder="https://my-proxy.example.com/v1"
+              mono
+              onChange={setNewUrl}
+            />
+            <button
+              type="button"
+              disabled={!newUrlValid}
+              title={newUrl.trim() && !newUrlValid ? 'Enter an http(s) URL' : 'Add this endpoint'}
+              onClick={addCustomEndpoint}
+              className="rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-500 disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-500"
+            >
+              + Add endpoint
+            </button>
+          </div>
         </div>
       </div>
 

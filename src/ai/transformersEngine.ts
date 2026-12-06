@@ -1,9 +1,8 @@
 /**
  * AI Website Modifier — direct Transformers.js engine.
  *
- * Imported ONLY by the offscreen document bundle (see vite.shared: the
- * __AWM_OFFSCREEN__ define tree-shakes this import out of every other
- * bundle). Runs the text2text pipeline with full window APIs
+ * Imported ONLY by the engine worker (ai-worker.js, spawned by the
+ * offscreen document). Runs the text pipeline with full window APIs
  * (URL.createObjectURL etc.), which MV3 service workers lack.
  *
  * No imports from localModels (types only) to avoid bundle cycles.
@@ -43,6 +42,26 @@ export interface EngineLoadSpec {
   dtype?: string;
 }
 
+export interface WasmBaseUrls {
+  mjs: string;
+  wasm: string;
+}
+
+let wasmBaseOverride: WasmBaseUrls | null = null;
+
+/**
+ * Pin the onnxruntime WASM location (used inside workers, where
+ * chrome.runtime.getURL does not exist — the host page passes its own
+ * extension URLs down before the first load).
+ */
+export function setWasmBaseUrls(urls: WasmBaseUrls | null): void {
+  wasmBaseOverride = urls;
+}
+
+function readWasmBaseUrls(): WasmBaseUrls | null {
+  return wasmBaseOverride;
+}
+
 /** Load (or reuse) the pipeline for `modelId`. Reports download progress. */
 export async function ensureTransformersEngine(
   spec: EngineLoadSpec,
@@ -65,12 +84,25 @@ export async function ensureTransformersEngine(
     const getURL = (
       globalThis as unknown as { chrome?: { runtime?: { getURL?: (p: string) => string } } }
     ).chrome?.runtime?.getURL;
+    // v4's wasm cache rewrites the factory to a blob: URL, which the MV3
+    // content-security-policy blocks inside workers. Disable it: the factory
+    // loads directly from its same-origin URL instead.
+    try {
+      transformers.env.useWasmCache = false;
+    } catch {
+      /* older runtime: ignore */
+    }
     const backends = transformers?.env?.backends?.onnx?.wasm;
-    if (typeof getURL === 'function' && backends) {
-      backends.wasmPaths = {
-        mjs: getURL('ort/ort-wasm-simd-threaded.asyncify.mjs'),
-        wasm: getURL('ort/ort-wasm-simd-threaded.asyncify.wasm'),
-      };
+    if (backends) {
+      const override = readWasmBaseUrls();
+      if (override) {
+        backends.wasmPaths = override;
+      } else if (typeof getURL === 'function') {
+        backends.wasmPaths = {
+          mjs: getURL('ort/ort-wasm-simd-threaded.asyncify.mjs'),
+          wasm: getURL('ort/ort-wasm-simd-threaded.asyncify.wasm'),
+        };
+      }
     }
   } catch {
     /* non-extension host — keep the default CDN paths */
@@ -79,8 +111,13 @@ export async function ensureTransformersEngine(
     onProgress?.({ modelId, loadedBytes: 0, totalBytes: 0, percent: 5, status: 'downloading' });
     // Quantized weights keep the one-time download and RAM small enough
     // for an extension process. Device defaults to wasm in browsers.
+    // Single-threaded inference: ORT's threaded backend spawns proxy
+    // workers via blob: URLs, which the MV3 content-security-policy blocks
+    // ("Failed to fetch dynamically imported module: blob:…"). One thread
+    // also keeps the extension sandbox a good citizen on weak machines.
     const loaded = await transformers.pipeline(task, modelId, {
       dtype,
+      session_options: { intraOpNumThreads: 1, interOpNumThreads: 1 },
       progress_callback: (report: { progress?: number }) => {
         const percent = Math.round(report.progress ?? 50);
         onProgress?.({ modelId, loadedBytes: 0, totalBytes: 0, percent, status: 'downloading' });
@@ -105,6 +142,8 @@ export interface TransformersGenerateArgs {
   prompt: string;
   maxTokens?: number;
   temperature?: number;
+  /** False forces greedy decoding (deterministic; tiny models). */
+  doSample?: boolean;
   onProgress?: ProgressCallback;
 }
 
@@ -125,6 +164,12 @@ export async function generateWithTransformers(args: TransformersGenerateArgs): 
     const out = await engine(args.prompt, {
       max_new_tokens: args.maxTokens ?? 512,
       temperature: args.temperature ?? 0.3,
+      // Mild repetition penalty: 1B models degenerate into fence-loops
+      // ("``` ``` ``..." for 256 tokens) without it; 1.15 breaks the loop
+      // without hurting valid CSS (repeats of `display:` across rules are
+      // long-range, not the local n-grams this penalizes).
+      repetition_penalty: 1.15,
+      ...(typeof args.doSample === 'boolean' ? { do_sample: args.doSample } : {}),
       // Decoder-only models echo the prompt without this.
       return_full_text: false,
     });

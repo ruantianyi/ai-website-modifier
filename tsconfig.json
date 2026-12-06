@@ -17,5 +17,5 @@
     "resolveJsonModule": true,
     "noEmit": true
   },
-  "include": ["src", "tests", "vite.background.config.ts", "vite.content.config.ts", "vite.pages.config.ts", "vite.shared.ts"]
+  "include": ["src", "tests", "vite.background.config.ts", "vite.content.config.ts", "vite.offscreen.config.ts", "vite.pages.config.ts", "vite.shared.ts", "vite.worker.config.ts"]
 }

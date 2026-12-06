@@ -7,6 +7,9 @@
  * through structural chrome typings so no @types/chrome dependency is needed,
  * with localStorage + in-memory fallbacks for tests and plain pages.
  *
+ * CustomEndpoint is imported as a type only (erased at build), so there is
+ * no runtime dependency on the provider layer.
+ *
  * This v1 blob is the SINGLE SOURCE OF TRUTH for user preferences. The
  * runtime modules (`src/heal/settings.ts`, `src/adblock/modes.ts`) read
  * through this blob (with legacy-key fallback) so the options UI and the
@@ -38,6 +41,8 @@ export interface AdBlockerSettings {
   allowlist: string[];
 }
 
+import type { CustomEndpoint } from '../ai/providers.js';
+
 export type AiMode = 'auto' | 'cloud' | 'local';
 export type ProviderId = 'openai' | 'anthropic' | 'gemini';
 export type BuiltinAIMode = 'auto' | 'nano' | 'off';
@@ -64,6 +69,8 @@ export interface AiModelSettings {
   lmStudioBaseUrl: string;
   /** How to use Chrome built-in AI (Gemini Nano). */
   builtinAI: BuiltinAIMode;
+  /** User-defined OpenAI-compatible endpoints (multi-endpoint support). */
+  customEndpoints: CustomEndpoint[];
 }
 
 export type ShareVisibility = 'private' | 'unlisted' | 'public';
@@ -142,13 +149,16 @@ export const DEFAULT_SETTINGS: ReStyleSettings = {
     localModelId: 'chrome-nano',
     cloudFallback: true,
     temperature: 0.3,
-    maxTokens: 2048,
+    // 512 default: CSS fixes are short; bounds local CPU time (~minutes not
+    // hours on device models) and cloud cost. Raise it for huge restyles.
+    maxTokens: 512,
     customBaseUrl: '',
     azureBaseUrl: '',
     ollamaBaseUrl: 'http://localhost:11434',
     ollamaModel: 'llama3.1',
     lmStudioBaseUrl: 'http://localhost:1234/v1',
     builtinAI: 'auto',
+    customEndpoints: [],
   },
   sharing: {
     defaultVisibility: 'private',

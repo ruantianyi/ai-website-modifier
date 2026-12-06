@@ -8,7 +8,7 @@
  * options UI can show progress across pages.
  */
 
-import { tierSatisfies } from './localModels';
+import { MODEL_CATALOG, tierSatisfies } from './localModels';
 import type { LocalBackend, ProgressCallback, RamTier } from './localModels';
 
 export interface RegistryModel {
@@ -32,96 +32,73 @@ export function formatSizeMB(mb: number): string {
   return `≈${mb} MB download`;
 }
 
-export const MODEL_REGISTRY: RegistryModel[] = [
-  {
-    id: 'chrome-nano',
+const TIER_MIN_GB: Record<RamTier, number> = { '2-4': 2, '4-8': 4, '8-16': 8, '16+': 16 };
+
+/**
+ * Legacy per-model text preserved verbatim from the hand-written registry,
+ * so the UI copy users already see never changes. New catalog entries fall
+ * back to their catalog note (or a generic backend blurb).
+ */
+const LEGACY_TEXT: Record<string, { minRamGB?: number; name?: string; description?: string }> = {
+  'chrome-nano': {
+    minRamGB: 4,
     name: 'Gemini Nano (Chrome built-in)',
-    backend: 'chrome-nano',
-    sizeMB: 0,
-    sizeLabel: formatSizeMB(0),
-    minRamGB: 4,
-    minTier: '2-4',
-    quality: 3,
-    description: 'Runs inside Chrome via the built-in Prompt API. Best $0 default when available.',
+    description:
+      'Runs inside Chrome via the built-in Prompt API. Best $0 default when available.',
   },
-  {
-    id: 'SmolLM2-360M-Instruct-q4f16_1-MLC',
-    name: 'SmolLM2 360M (WebLLM)',
-    backend: 'webllm',
-    sizeMB: 350,
-    sizeLabel: formatSizeMB(350),
+  'SmolLM2-360M-Instruct-q4f16_1-MLC': {
     minRamGB: 2,
-    minTier: '2-4',
-    quality: 1,
-    description: 'Tiny GPU model for weak hardware. Expect weak CSS — cloud fallback recommended.',
+    description:
+      'Tiny GPU model for weak hardware. Expect weak CSS — cloud fallback recommended.',
   },
-  {
-    id: 'Llama-3.2-1B-Instruct-q4f16_1-MLC',
-    name: 'Llama 3.2 1B (WebLLM)',
-    backend: 'webllm',
-    sizeMB: 800,
-    sizeLabel: formatSizeMB(800),
+  'Llama-3.2-1B-Instruct-q4f16_1-MLC': {
     minRamGB: 4,
-    minTier: '4-8',
-    quality: 2,
     description: 'Small GPU model. Decent for simple recolors and hides; needs WebGPU.',
   },
-  {
-    id: 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC',
-    name: 'Qwen 2.5 1.5B (WebLLM)',
-    backend: 'webllm',
-    sizeMB: 1100,
-    sizeLabel: formatSizeMB(1100),
+  'Qwen2.5-1.5B-Instruct-q4f16_1-MLC': {
     minRamGB: 4,
-    minTier: '4-8',
-    quality: 2,
-    description: 'Small GPU model with strong instruction following for its size; needs WebGPU.',
+    description:
+      'Small GPU model with strong instruction following for its size; needs WebGPU.',
   },
-  {
-    id: 'Xenova/Llama-3.2-1B-Instruct',
-    name: 'Llama 3.2 1B (Transformers.js)',
-    backend: 'transformers',
-    sizeMB: 800,
-    sizeLabel: formatSizeMB(800),
+  'Xenova/Llama-3.2-1B-Instruct': {
     minRamGB: 4,
-    minTier: '4-8',
-    quality: 2,
-    description: 'WASM fallback where WebGPU is unavailable. Fully offline after download; best for simple prompts.',
+    description:
+      'WASM fallback where WebGPU is unavailable. Fully offline after download; best for simple prompts.',
   },
-  {
-    id: 'Qwen2.5-3B-Instruct-q4f16_1-MLC',
-    name: 'Qwen 2.5 3B (WebLLM)',
-    backend: 'webllm',
-    sizeMB: 2200,
-    sizeLabel: formatSizeMB(2200),
+  'Qwen2.5-3B-Instruct-q4f16_1-MLC': {
     minRamGB: 8,
-    minTier: '8-16',
-    quality: 3,
     description: 'Mid-size GPU model. Solid CSS output for most restyle tasks; needs WebGPU.',
   },
-  {
-    id: 'Llama-3.2-3B-Instruct-q4f16_1-MLC',
-    name: 'Llama 3.2 3B (WebLLM)',
-    backend: 'webllm',
-    sizeMB: 2200,
-    sizeLabel: formatSizeMB(2200),
+  'Llama-3.2-3B-Instruct-q4f16_1-MLC': {
     minRamGB: 8,
-    minTier: '8-16',
-    quality: 3,
     description: 'Mid-size GPU model. Solid CSS output for most restyle tasks; needs WebGPU.',
   },
-  {
-    id: 'Mistral-7B-Instruct-v0.3-q4f16_1-MLC',
-    name: 'Mistral 7B (WebLLM)',
-    backend: 'webllm',
-    sizeMB: 4500,
-    sizeLabel: formatSizeMB(4500),
+  'Mistral-7B-Instruct-v0.3-q4f16_1-MLC': {
     minRamGB: 16,
-    minTier: '16+',
-    quality: 4,
     description: 'Large GPU model for powerful desktops. Closest local quality to cloud.',
   },
-];
+};
+
+/**
+ * Single source of truth: every localModels MODEL_CATALOG entry is usable
+ * as a registry pick. Names, sizes, tiers, and quality come straight from
+ * the catalog; only display text and RAM minimums layer on top.
+ */
+export const MODEL_REGISTRY: RegistryModel[] = MODEL_CATALOG.map((m) => {
+  const legacy = LEGACY_TEXT[m.id];
+  return {
+    id: m.id,
+    name: legacy?.name ?? m.label,
+    backend: m.backend,
+    sizeMB: m.sizeMB,
+    sizeLabel: formatSizeMB(m.sizeMB),
+    minRamGB: legacy?.minRamGB ?? TIER_MIN_GB[m.minTier],
+    minTier: m.minTier,
+    quality: m.quality,
+    description:
+      legacy?.description ?? m.note ?? `Runs on-device via ${m.backend}; fully offline after download.`,
+  };
+});
 
 export function getRegistryModel(id: string): RegistryModel | undefined {
   return MODEL_REGISTRY.find((m) => m.id === id);

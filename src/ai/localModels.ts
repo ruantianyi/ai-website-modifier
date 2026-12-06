@@ -7,20 +7,17 @@
  *   - offline + no local model  -> LocalModelError('OFFLINE_NO_MODEL')
  *   - weak local output         -> caller-supplied cloud (BYOK) fallback
  *
- * Heavy runtimes load via dynamic import: WebLLM stays an optional peer
- * (missing package rejects and falls back), while Transformers.js is
- * bundled into the offscreen document and reached through offscreenBridge
- * (service workers lack the Blob/WASM APIs onnxruntime needs, and its idle
- * timeout would kill multi-minute CPU inference).
+ * Heavy runtimes (Transformers.js, WebLLM) bundle into the offscreen
+ * document only and are reached through offscreenBridge: service workers
+ * lack the Blob/WASM/WebGPU APIs the engines need, and their idle timeout
+ * would kill multi-minute inference.
  */
 
-import { OffscreenBridgeError, runTransformersRemote, unloadTransformersRemote } from './offscreenBridge';
+import { OffscreenBridgeError, runTransformersRemote, runWebLLMRemote, unloadTransformersRemote, unloadWebLLMRemote } from './offscreenBridge';
 
-// Build-time flag (vite `define`): true only in the ai-offscreen.js bundle.
-// The opposite branch tree-shakes away, so Transformers.js ships exactly once.
-declare const __AWM_OFFSCREEN__: boolean | undefined;
-const OFFSCREEN_BUILD: boolean =
-  typeof __AWM_OFFSCREEN__ !== 'undefined' && __AWM_OFFSCREEN__ === true;
+// NOTE: engine execution always lives behind the offscreen bridge now —
+// the engines run in a dedicated worker (ai-worker.js), never on the SW or
+// page thread. There is intentionally no direct-engine path here.
 
 export type RamTier = '2-4' | '4-8' | '8-16' | '16+';
 export type LocalBackend = 'chrome-nano' | 'webllm' | 'transformers' | 'none';
@@ -71,10 +68,45 @@ export interface DownloadProgress {
 
 export type ProgressCallback = (p: DownloadProgress) => void;
 
+/** Hard token ceiling for tiny on-device models (see generateLocal). */
+export const TINY_MAX_TOKENS = 256;
+
+/**
+ * Sampling cap for tiny on-device models. Browser-measured (the backend
+ * that ships): 0.2 completes primed prompts with hiding CSS, while 0.01
+ * fences — the opposite of Node/onnxruntime-node, where greedy/0.01 wins
+ * and 0.2 derails. Lesson: Node predicts prompt STRUCTURE, never sampling
+ * behavior; temperatures are validated on the browser backend only.
+ * Larger local models and Chrome Nano keep the caller's temperature.
+ */
+export const TINY_MAX_TEMPERATURE = 0.2;
+
+/**
+ * Effective token budget for a model: tiny catalog models (quality <= 2,
+ * except instant Chrome Nano) are capped so single-threaded CPU runs finish
+ * inside the popup's timeout. Unknown models and larger ones pass through.
+ */
+export function clampMaxTokensForModel(requested: number, modelId?: string): number {
+  if (!modelId) return requested;
+  const info = getModelInfo(modelId);
+  if (!info || info.backend === 'chrome-nano' || info.quality > 2) return requested;
+  return Math.min(requested, TINY_MAX_TOKENS);
+}
+
+/** Effective sampling temperature: tiny models are capped for determinism. */
+export function clampTemperatureForModel(requested: number, modelId?: string): number {
+  if (!modelId) return requested;
+  const info = getModelInfo(modelId);
+  if (!info || info.backend === 'chrome-nano' || info.quality > 2) return requested;
+  return Math.min(requested, TINY_MAX_TEMPERATURE);
+}
+
 export interface LocalGenerateOptions {
   modelId?: string;
   temperature?: number;
   maxTokens?: number;
+  /** False forces greedy decoding (tiny Transformers models always use it). */
+  doSample?: boolean;
   signal?: AbortSignal;
   onProgress?: ProgressCallback;
   /** System prompt prepended to the user input. */
@@ -141,6 +173,16 @@ export const MODEL_CATALOG: LocalModelInfo[] = [
     quality: 3,
     note: 'Zero download when already shipped with Chrome; requires the Prompt API.',
   },
+  // --- 2-4 GB devices: tiniest GPU models (100-400 MB) ---
+  {
+    id: 'SmolLM2-135M-Instruct-q0f16-MLC',
+    label: 'SmolLM2 135M (WebLLM)',
+    backend: 'webllm',
+    sizeMB: 300,
+    minTier: '2-4',
+    quality: 1,
+    note: 'Smallest option; simple color/hide fixes only — cloud fallback recommended.',
+  },
   {
     id: 'SmolLM2-360M-Instruct-q4f16_1-MLC',
     label: 'SmolLM2 360M (WebLLM)',
@@ -151,10 +193,29 @@ export const MODEL_CATALOG: LocalModelInfo[] = [
     note: 'Fits weak hardware; expect weak CSS output — cloud fallback recommended.',
   },
   {
-    id: 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC',
-    label: 'Qwen 2.5 1.5B (WebLLM)',
+    id: 'Qwen2.5-0.5B-Instruct-q4f16_1-MLC',
+    label: 'Qwen 2.5 0.5B (WebLLM)',
     backend: 'webllm',
-    sizeMB: 1100,
+    sizeMB: 400,
+    minTier: '2-4',
+    quality: 1,
+    note: 'Tiny; simple color / hide / font fixes only.',
+  },
+  {
+    id: 'Qwen2.5-Coder-0.5B-Instruct-q4f16_1-MLC',
+    label: 'Qwen 2.5 Coder 0.5B (WebLLM)',
+    backend: 'webllm',
+    sizeMB: 400,
+    minTier: '2-4',
+    quality: 2,
+    note: 'Tiny and code-tuned — best tiny pick for CSS fixes.',
+  },
+  // --- 4-8 GB devices: 1-2B GPU models (~0.7-1.5 GB) ---
+  {
+    id: 'TinyLlama-1.1B-Chat-v0.4-q4f16_1-MLC',
+    label: 'TinyLlama 1.1B (WebLLM)',
+    backend: 'webllm',
+    sizeMB: 750,
     minTier: '4-8',
     quality: 2,
   },
@@ -167,10 +228,52 @@ export const MODEL_CATALOG: LocalModelInfo[] = [
     quality: 2,
   },
   {
-    id: 'Qwen2.5-3B-Instruct-q4f16_1-MLC',
-    label: 'Qwen 2.5 3B (WebLLM)',
+    id: 'stablelm-2-zephyr-1_6b-q4f16_1-MLC',
+    label: 'StableLM Zephyr 1.6B (WebLLM)',
     backend: 'webllm',
-    sizeMB: 2200,
+    sizeMB: 1000,
+    minTier: '4-8',
+    quality: 2,
+  },
+  {
+    id: 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC',
+    label: 'Qwen 2.5 1.5B (WebLLM)',
+    backend: 'webllm',
+    sizeMB: 1100,
+    minTier: '4-8',
+    quality: 2,
+  },
+  {
+    id: 'Qwen2.5-Coder-1.5B-Instruct-q4f16_1-MLC',
+    label: 'Qwen 2.5 Coder 1.5B (WebLLM)',
+    backend: 'webllm',
+    sizeMB: 1100,
+    minTier: '4-8',
+    quality: 3,
+    note: 'Code-tuned 1.5B — strong CSS for its size.',
+  },
+  {
+    id: 'SmolLM2-1.7B-Instruct-q4f16_1-MLC',
+    label: 'SmolLM2 1.7B (WebLLM)',
+    backend: 'webllm',
+    sizeMB: 1100,
+    minTier: '4-8',
+    quality: 2,
+  },
+  // --- 8-16 GB devices: 2-4B GPU models (~1.5-2.5 GB) ---
+  {
+    id: 'gemma-2-2b-it-q4f16_1-MLC',
+    label: 'Gemma 2 2B (WebLLM)',
+    backend: 'webllm',
+    sizeMB: 1600,
+    minTier: '8-16',
+    quality: 3,
+  },
+  {
+    id: 'SmolLM3-3B-q4f16_1-MLC',
+    label: 'SmolLM3 3B (WebLLM)',
+    backend: 'webllm',
+    sizeMB: 2000,
     minTier: '8-16',
     quality: 3,
   },
@@ -183,6 +286,32 @@ export const MODEL_CATALOG: LocalModelInfo[] = [
     quality: 3,
   },
   {
+    id: 'Qwen2.5-3B-Instruct-q4f16_1-MLC',
+    label: 'Qwen 2.5 3B (WebLLM)',
+    backend: 'webllm',
+    sizeMB: 2200,
+    minTier: '8-16',
+    quality: 3,
+  },
+  {
+    id: 'Qwen2.5-Coder-3B-Instruct-q4f16_1-MLC',
+    label: 'Qwen 2.5 Coder 3B (WebLLM)',
+    backend: 'webllm',
+    sizeMB: 2200,
+    minTier: '8-16',
+    quality: 3,
+    note: 'Code-tuned 3B — best mid-size pick for layout changes.',
+  },
+  {
+    id: 'Phi-3.5-mini-instruct-q4f16_1-MLC',
+    label: 'Phi 3.5 mini (WebLLM)',
+    backend: 'webllm',
+    sizeMB: 2400,
+    minTier: '8-16',
+    quality: 3,
+  },
+  // --- 16 GB+ devices: 7-9B GPU models (~4-6 GB) ---
+  {
     id: 'Mistral-7B-Instruct-v0.3-q4f16_1-MLC',
     label: 'Mistral 7B (WebLLM)',
     backend: 'webllm',
@@ -190,6 +319,32 @@ export const MODEL_CATALOG: LocalModelInfo[] = [
     minTier: '16+',
     quality: 4,
   },
+  {
+    id: 'Qwen2.5-7B-Instruct-q4f16_1-MLC',
+    label: 'Qwen 2.5 7B (WebLLM)',
+    backend: 'webllm',
+    sizeMB: 4700,
+    minTier: '16+',
+    quality: 4,
+  },
+  {
+    id: 'Llama-3.1-8B-Instruct-q4f16_1-MLC',
+    label: 'Llama 3.1 8B (WebLLM)',
+    backend: 'webllm',
+    sizeMB: 5000,
+    minTier: '16+',
+    quality: 4,
+  },
+  {
+    id: 'gemma-2-9b-it-q4f16_1-MLC',
+    label: 'Gemma 2 9B (WebLLM)',
+    backend: 'webllm',
+    sizeMB: 5500,
+    minTier: '16+',
+    quality: 5,
+    note: 'Best GPU quality; needs a fast GPU and patience.',
+  },
+  // --- WASM CPU fallback (no WebGPU needed): 800 MB, 4-8 GB devices ---
   {
     id: 'Xenova/Llama-3.2-1B-Instruct',
     label: 'Llama 3.2 1B (Transformers.js)',
@@ -313,10 +468,9 @@ export async function checkOnline(timeoutMs = 4000): Promise<boolean> {
 type AnyEngine = any;
 
 let nanoSession: AnyEngine | undefined;
-let webllmEngine: AnyEngine | undefined;
-let webllmModelId: string | undefined;
-// NOTE: no Transformers.js cache here — the pipeline singleton lives in
-// transformersEngine (offscreen bundle) and is reached via offscreenBridge.
+// NOTE: no engine caches here — the Transformers.js pipeline and WebLLM
+// engine singletons live in the offscreen bundle and are reached via
+// offscreenBridge (service workers lack the required Web APIs).
 
 async function ensureNanoSession(system?: string): Promise<AnyEngine> {
   if (nanoSession) return nanoSession;
@@ -338,43 +492,44 @@ async function ensureNanoSession(system?: string): Promise<AnyEngine> {
   }
 }
 
-async function ensureWebLLM(modelId: string, onProgress?: ProgressCallback): Promise<AnyEngine> {
-  if (webllmEngine && webllmModelId === modelId) {
-    onProgress?.({ modelId, loadedBytes: 0, totalBytes: 0, percent: 100, status: 'cached' });
-    return webllmEngine;
-  }
-  let webllm: AnyEngine;
+/**
+ * Run one WebLLM generation via the offscreen worker. Bridge failures
+ * surface as LocalModelError so the router's fallback chain treats them
+ * like any other local failure.
+ */
+async function runWebLLM(
+  model: LocalModelInfo,
+  prompt: string,
+  options: LocalGenerateOptions,
+): Promise<string> {
   try {
-    webllm = await import(/* @vite-ignore */ '@mlc-ai/web-llm');
-  } catch {
-    throw new LocalModelError(
-      'WebLLM backend needs the optional dependency "@mlc-ai/web-llm". Install it to run local GPU models.',
-      'LOAD_FAILED',
-    );
-  }
-  try {
-    const engine = await webllm.CreateMLCEngine(modelId, {
-      initProgressCallback: (report: { progress?: number; text?: string }) => {
-        const percent = Math.round((report.progress ?? 0) * 100);
-        onProgress?.({ modelId, loadedBytes: 0, totalBytes: 0, percent, status: 'downloading' });
-      },
+    return await runWebLLMRemote({
+      modelId: model.id,
+      ...(options.system ? { system: options.system } : {}),
+      prompt,
+      ...(typeof options.maxTokens === 'number' ? { maxTokens: options.maxTokens } : {}),
+      ...(typeof options.temperature === 'number' ? { temperature: options.temperature } : {}),
+      ...(options.signal ? { signal: options.signal } : {}),
+      ...(options.onProgress ? { onProgress: options.onProgress } : {}),
     });
-    onProgress?.({ modelId, loadedBytes: 0, totalBytes: 0, percent: 100, status: 'ready' });
-    webllmEngine = engine;
-    webllmModelId = modelId;
-    return engine;
   } catch (err) {
-    throw new LocalModelError(`WebLLM failed to load ${modelId}: ${String(err)}`, 'DOWNLOAD_FAILED');
+    if (err instanceof OffscreenBridgeError) {
+      if (err.code === 'ABORTED') throw new DOMException('Aborted', 'AbortError');
+      throw new LocalModelError(
+        err.code === 'UNSUPPORTED'
+          ? `WebLLM needs an offscreen-capable browser: ${err.message}`
+          : `WebLLM failed to load ${model.id}: ${err.message}`,
+        err.code === 'UNSUPPORTED' ? 'NO_BACKEND' : 'DOWNLOAD_FAILED',
+      );
+    }
+    throw err;
   }
 }
 
 /**
- * Run one Transformers.js generation on the caller's behalf.
- *
- * Offscreen bundle: drive the pipeline directly (full window APIs).
- * Everywhere else (service worker, pages, tests): relay through the
- * offscreen document. Bridge failures surface as LocalModelError so the
- * router's fallback chain treats them like any other local failure.
+ * Run one Transformers.js generation via the offscreen worker. Bridge
+ * failures surface as LocalModelError so the router's fallback chain
+ * treats them like any other local failure.
  */
 async function runTransformers(
   model: LocalModelInfo,
@@ -383,28 +538,6 @@ async function runTransformers(
 ): Promise<string> {
   const task = model.task ?? 'text2text-generation';
   const dtype = model.dtype ?? 'q4';
-  if (OFFSCREEN_BUILD) {
-    // Tree-shaken out of every non-offscreen bundle (see top of file).
-    const engine = await import('./transformersEngine.js');
-    try {
-      return await engine.generateWithTransformers({
-        modelId: model.id,
-        task,
-        dtype,
-        prompt,
-        ...(typeof options.maxTokens === 'number' ? { maxTokens: options.maxTokens } : {}),
-        ...(typeof options.temperature === 'number' ? { temperature: options.temperature } : {}),
-        ...(options.onProgress ? { onProgress: options.onProgress } : {}),
-      });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      const code = (err as { code?: string }).code;
-      throw new LocalModelError(
-        message,
-        code === 'LOAD_FAILED' ? 'LOAD_FAILED' : 'DOWNLOAD_FAILED',
-      );
-    }
-  }
   try {
     return await runTransformersRemote({
       modelId: model.id,
@@ -413,6 +546,7 @@ async function runTransformers(
       prompt,
       ...(typeof options.maxTokens === 'number' ? { maxTokens: options.maxTokens } : {}),
       ...(typeof options.temperature === 'number' ? { temperature: options.temperature } : {}),
+      ...(typeof options.doSample === 'boolean' ? { doSample: options.doSample } : {}),
       ...(options.signal ? { signal: options.signal } : {}),
       ...(options.onProgress ? { onProgress: options.onProgress } : {}),
     });
@@ -433,16 +567,8 @@ async function runTransformers(
 /** Drop cached engines (e.g. after settings change or memory pressure). */
 export function unloadLocalModels(): void {
   nanoSession = undefined;
-  webllmEngine = undefined;
-  webllmModelId = undefined;
-  if (OFFSCREEN_BUILD) {
-    // Fires the offscreen singleton drop without importing the engine here.
-    void import('./transformersEngine.js')
-      .then((m) => m.unloadTransformersEngine())
-      .catch(() => undefined);
-  } else {
-    void unloadTransformersRemote().catch(() => undefined);
-  }
+  void unloadTransformersRemote().catch(() => undefined);
+  void unloadWebLLMRemote().catch(() => undefined);
 }
 
 /* ------------------------------------------------------------------ */
@@ -486,6 +612,26 @@ export async function generateLocal(
     if (!info) throw new LocalModelError(`No local model fits RAM tier "${tier}".`, 'UNSUPPORTED_TIER');
   }
 
+  // Tiny models run single-threaded WASM at a few seconds per token (no
+  // cross-origin isolation is available to MV3 pages), so an uncapped
+  // budget means 30+ minute runs that outlast the popup's 60-minute
+  // ceiling — and they fence-loop at higher temperatures. Both clamps keep
+  // full values for larger models and Chrome Nano.
+  const maxTokens = clampMaxTokensForModel(options.maxTokens ?? 512, info.id);
+  const tinyInfo = getModelInfo(info.id);
+  // Tiny Transformers models decode greedily: sampling excursions at any
+  // temperature flip whole outputs (run19/run20), while the greedy argmax
+  // completes primed prompts deterministically. Chrome Nano and larger
+  // models keep sampling.
+  const forceGreedy =
+    info.backend === 'transformers' && !!tinyInfo && tinyInfo.quality <= 2;
+  const childOptions: LocalGenerateOptions = {
+    ...options,
+    maxTokens,
+    temperature: clampTemperatureForModel(options.temperature ?? 0.3, info.id),
+    ...(forceGreedy ? { doSample: false } : {}),
+  };
+
   const system = options.system;
   const fullPrompt = system ? `${system}\n\n${prompt}` : prompt;
   let text: string;
@@ -494,18 +640,9 @@ export async function generateLocal(
     const session = await ensureNanoSession(system);
     text = String(await session.prompt(system ? prompt : fullPrompt));
   } else if (info.backend === 'webllm') {
-    const engine: AnyEngine = await ensureWebLLM(info.id, options.onProgress);
-    const completion = await engine.chat.completions.create({
-      messages: [
-        ...(system ? [{ role: 'system', content: system }] : []),
-        { role: 'user', content: prompt },
-      ],
-      temperature: options.temperature ?? 0.3,
-      max_tokens: options.maxTokens ?? 1024,
-    });
-    text = String(completion.choices?.[0]?.message?.content ?? '');
+    text = await runWebLLM(info, prompt, childOptions);
   } else {
-    text = await runTransformers(info, fullPrompt, options);
+    text = await runTransformers(info, fullPrompt, childOptions);
   }
 
   const assessment = assessLocalOutput(text, info);

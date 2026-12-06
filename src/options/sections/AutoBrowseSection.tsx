@@ -143,11 +143,14 @@ export function AutoBrowseSection() {
           <li>Human motion: curved paths, ≤5px cursor inaccuracy, ≤15px scroll inaccuracy, typing rhythm with corrected typos, hover dwells, think pauses.</li>
           <li>Idle micro-drifts so the cursor never sits frozen, plus human-like breaks up to a minute every 5–15 minutes.</li>
           <li>Zero artifacts: no extension CSS, clutter hiding, or overlays in driven tabs; no headers, UA, or fingerprint changes; metadata stays clean.</li>
+          <li>Always looks active: driven tabs report visible + focused to every page script (even while you work elsewhere) — your window never loses focus.</li>
           <li>Hard rails: never touches passwords, logins, payments, or captchas (it stops and reports instead).</li>
         </ul>
         <p className="mt-2 font-medium text-amber-300">
           While a session runs, Chrome shows a debugging infobar (required, invisible to sites) —
-          don’t fight the agent for the mouse.
+          don’t fight the agent for the mouse. You CAN keep using other windows:
+          agent tabs never steal focus — every site still sees them as the
+          focused, active tab.
         </p>
       </div>
 

@@ -43,7 +43,8 @@
     "declarativeNetRequestFeedback",
     "notifications",
     "debugger",
-    "tabGroups"
+    "tabGroups",
+    "offscreen"
   ],
   "host_permissions": ["http://*/*", "https://*/*"],
   "declarative_net_request": {

@@ -14,7 +14,10 @@ content script                     chrome.storage                  dashboard web
 
 - **Popup** (`src/popup/App.tsx` + `api.ts`) is a thin client. All AI,
   storage, heal, and DNR work happens in the background worker so the
-  popup can close mid-flow without losing anything.
+  popup can close mid-flow without losing anything. Generation shows a
+  progress bar with Cancel (popup → `AWM_GENERATE_CANCEL` → router
+  abort; 60-minute ceiling for slow single-threaded CPU inference),
+  so a local-model run never looks frozen.
 - **Content scripts** own the DOM: element picker, cleaned snapshots,
   style-tag cascade (global < site < path + preview), heal probes,
   clutter hiding, live safety checks, and the dashboard bridge.
@@ -57,6 +60,15 @@ content script                     chrome.storage                  dashboard web
    v1 settings). Every output passes JSON repair → CSS sanitize →
    don't-break-the-site check with autofix. JS is never executed by the
    extension — only CSS applies; withheld JS is disclosed in warnings.
+   Engines execute only in `ai-worker.js` (native ESM module worker,
+   single-threaded ORT, `useWasmCache=false` for the MV3 CSP), reached
+   via offscreenBridge from the offscreen document — never in the service
+   worker or extension pages, so a ~70 MB runtime parse can never wedge
+   the UI renderer. Long-run liveness: the offscreen doc posts 'alive'
+   every 10s per active request (its own page has no idle kill); the
+   bridge ignores the chatter, and each receipt resets the SW idle timer.
+   The timer deliberately lives offscreen — an SW-side timer would freeze
+   exactly when a suspended worker needs it.
 
 ## Safety layers (in order)
 
@@ -98,9 +110,12 @@ enforces the rest on navigation.
   `awm_suspended_tabs` registry, scrubbed on tab close), and keep the
   user's real headers/UA/TLS/fingerprint (spoofing inconsistently would
   be *more* detectable). Nothing leaves metadata: no extra headers,
-  no automation flags, no page-visible markers.
-- Background owns `AWM_AUTO_*` (start/stop/state/close/script); the
-  options Auto Browse section + popup row are thin clients over it.
+  no automation flags, no page-visible markers. Presence masquerade
+  (`src/auto/presence.ts`, MAIN-world patch, re-armed per navigation)
+  reports visible/active/focused to the page only, so the user can
+  multitask in other windows without the site ever seeing idle/hidden.
+- Background owns `AWM_AUTO_*` (supported/start/stop/state/close_tabs/script);
+  the options Auto Browse section + popup row are thin clients over it.
 
 ## Cloud (optional)
 

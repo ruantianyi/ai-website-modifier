@@ -56,6 +56,37 @@ function tryParseJson(text: string): unknown {
 }
 
 /**
+ * Return the first balanced `{ ... }` object in `s` (string-aware, so CSS
+ * braces inside the "css" value don't count), or null when none closes.
+ * Tiny models often emit a valid object followed by an echo, a second
+ * object, or trailing prose — `extractJsonCandidate` keeps all of that
+ * (first `{` to last `}`), which strict JSON.parse rejects.
+ */
+export function firstBalancedObject(s: string): string | null {
+  const start = s.indexOf('{');
+  if (start === -1) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < s.length; i++) {
+    const ch = s[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === '{') depth++;
+    else if (ch === '}') {
+      depth--;
+      if (depth === 0) return s.slice(start, i + 1);
+    }
+  }
+  return null;
+}
+
+/**
  * Extract the JSON candidate: prefer a fenced ```json block, then slice to
  * the outermost `{ ... }` to drop leading/trailing prose.
  */
@@ -232,6 +263,40 @@ export function repairJsonText(text: string): { text: string; repairs: string[] 
   let s = candidate;
   if (tryParseJson(s) !== undefined) return { text: s, repairs };
 
+  // Valid object with trailing junk (echo, second object, prose): keep the
+  // first balanced object, running the light repair stages on the truncated
+  // form too — tiny models emit fixable string escapes (literal newlines)
+  // inside the object AND trailing junk after it, and neither variant
+  // parses without the other half of the treatment.
+  const balanced = firstBalancedObject(s);
+  if (balanced !== null && balanced !== s) {
+    // Stage notes accumulate locally: pushing into the shared array before
+    // knowing this variant parses would duplicate/mislead on fallthrough.
+    const altRepairs: string[] = [];
+    let alt = balanced;
+    const dequotedAlt = normalizeQuotes(alt);
+    if (dequotedAlt !== alt) {
+      altRepairs.push('normalized smart quotes');
+      alt = dequotedAlt;
+    }
+    const uncommaAlt = removeTrailingCommas(alt);
+    if (uncommaAlt !== alt) {
+      altRepairs.push('removed trailing commas');
+      alt = uncommaAlt;
+    }
+    const escapedAlt = escapeStringControls(alt);
+    if (escapedAlt !== alt) {
+      altRepairs.push('escaped control characters inside strings');
+      alt = escapedAlt;
+    }
+    if (tryParseJson(alt) !== undefined) {
+      return {
+        text: alt,
+        repairs: [...repairs, ...altRepairs, 'truncated trailing content after JSON object'],
+      };
+    }
+  }
+
   const dequoted = normalizeQuotes(s);
   if (dequoted !== s) {
     repairs.push('normalized smart quotes');
@@ -296,6 +361,12 @@ export function parseFixJson(text: string): ParsedFix {
   if (typeof cssRaw !== 'string') {
     throw new FixJsonError('Model JSON is missing the required string field "css".', text, repairs);
   }
+  if (!cssRaw.trim()) {
+    // Empty CSS with trailing raw rules is the classic tiny-model hedge:
+    // reject so parseLocalFix falls through to the raw-CSS extractor
+    // instead of shipping an empty fix with a clean parse.
+    throw new FixJsonError('Model JSON has an empty "css" field.', text, repairs);
+  }
   if (cssRaw.length > MAX_CSS_LEN) {
     throw new FixJsonError(`Field "css" exceeds ${MAX_CSS_LEN} chars.`, text, repairs);
   }
@@ -324,17 +395,81 @@ export function parseFixJson(text: string): ParsedFix {
 }
 
 /**
+ * Candidate rule shape: single-line selector, brace on the same or next
+ * line (Allman style), no nesting. Shared by the extractor and the
+ * rule-content check so they agree on what a rule is.
+ */
+const BLOCK_RE = /([^\n{};"]{1,200})\s*\{([^{}]{1,4000})\}/g;
+
+/**
+ * True when a matched "selector" is really JS or prose, not CSS: leading
+ * JS keywords (`if (…)`), or an empty/bracket-only stub (JSON
+ * `{ "action": … }` echoes). CSS never starts a rule with these.
+ */
+function isBogusSelector(selector: string): boolean {
+  const trimmed = selector.trim();
+  if (!trimmed || trimmed === '[' || trimmed === '(') return true;
+  return /^(if|else|for|while|do|switch|case|catch|function|return|var|let|const|class|new|typeof|await|async|yield)\b/.test(
+    trimmed,
+  );
+}
+
+/**
+ * True when a rule body is really a JSON object (`{ "action": … }`), not
+ * CSS declarations: a quoted key directly before a colon never appears in
+ * valid CSS (quotes come after the colon: `content: "x"`).
+ */
+function isJsonBody(body: string): boolean {
+  return /"[^"\n]+"\s*:/.test(body);
+}
+
+/** True when `css` contains at least one genuine `selector { … }` rule. */
+function containsCssRule(css: string): boolean {
+  BLOCK_RE.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = BLOCK_RE.exec(css)) !== null) {
+    if (isBogusSelector(m[1])) continue;
+    if (isJsonBody(m[2])) continue;
+    if (!m[2].includes(':')) continue;
+    return true;
+  }
+  return false;
+}
+
+/**
  * Local-model parse: strict JSON first, raw-CSS fallback for tiny models.
  *
  * Small on-device models (1B) reliably emit raw CSS but fumble strict JSON.
  * When JSON parsing fails, lift `selector { declarations }` blocks verbatim
- * instead of failing outright. The CSS sanitizer + don't-break-the-site gate
- * downstream still vet every rule, so this widens recall without widening
- * risk. Cloud models stay on strict parseFixJson (they follow JSON).
+ * instead of failing outright. When JSON parsing *succeeds* but the "css"
+ * field holds prose with no actual rules (the classic tiny-model hedge next
+ * to trailing raw CSS), swap in the extracted raw rules instead of shipping
+ * an empty fix. The CSS sanitizer + don't-break-the-site gate downstream
+ * still vet every rule, so this widens recall without widening risk.
+ * Cloud models stay on strict parseFixJson (they follow JSON).
  */
 export function parseLocalFix(text: string): ParsedFix {
   try {
-    return parseFixJson(text);
+    const parsed = parseFixJson(text);
+    if (!parsed.css.trim() || !containsCssRule(parsed.css)) {
+      const raw = extractRawCss(text);
+      if (raw) {
+        return {
+          ...parsed,
+          css: raw,
+          repairs: [...parsed.repairs, 'parsed css had no rules; used raw CSS blocks'],
+        };
+      }
+      // Rule-less css (JS statements, JSON echoes) with no raw fallback is
+      // unusable: throw so the router retries with the other prompt instead
+      // of shipping dead CSS that "parses" but styles nothing.
+      throw new FixJsonError(
+        'Model output holds no CSS rules (parsed css is prose/JS/JSON without rule blocks).',
+        text,
+        [...parsed.repairs, 'rejected rule-less css'],
+      );
+    }
+    return parsed;
   } catch (jsonErr) {
     const css = extractRawCss(text);
     if (!css) throw jsonErr;
@@ -353,9 +488,17 @@ function extractRawCss(text: string): string | null {
   // Fenced blocks contribute their contents (```css ... ``` or bare ```).
   const unfenced = text.replace(/```(?:css|json)?\s*([\s\S]*?)```/gi, '$1');
   // Selectors stay on one line (never absorb preceding prose); the brace may
-  // sit on the next line (Allman style).
-  const blocks = [...unfenced.matchAll(/([^\n{};"]{1,200})\s*\{([^{}]{1,4000})\}/g)]
-    .filter((m) => m[2].includes(':') && m[1].trim().length > 0)
+  // sit on the next line (Allman style). JS statements and JSON objects
+  // that happen to match the shape are rejected, not lifted.
+  BLOCK_RE.lastIndex = 0;
+  const blocks = [...unfenced.matchAll(BLOCK_RE)]
+    .filter(
+      (m) =>
+        m[2].includes(':') &&
+        m[1].trim().length > 0 &&
+        !isBogusSelector(m[1]) &&
+        !isJsonBody(m[2]),
+    )
     .map((m) => `${m[1].trim()} {${m[2].trim()}}`);
   if (blocks.length === 0) return null;
   const css = blocks.join('\n').slice(0, MAX_CSS_LEN);

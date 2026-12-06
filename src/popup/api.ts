@@ -454,6 +454,11 @@ function normalizeGenerateResult(data: GeneratePayload): GenerateResult {
 }
 
 export async function generateDesign(request: GenerateRequest): Promise<GenerateResult> {
+  // No short timeout: first-run local generation downloads ~800 MB of
+  // weights plus single-threaded CPU inference (a few seconds per token
+  // with no cross-origin isolation for MV3 pages — 256 tokens can take
+  // ~25 min on a slow CPU). The progress-bearing offscreen 'alive' ticker
+  // keeps the worker alive; the 60-min cap only bounds true hangs.
   const data = await runtimeCall<GeneratePayload>(
     'AWM_GENERATE',
     {
@@ -463,9 +468,30 @@ export async function generateDesign(request: GenerateRequest): Promise<Generate
       ...(request.selector ? { selector: request.selector } : {}),
       tabId: request.tabId,
     },
-    120000,
+    3600000,
   );
   return normalizeGenerateResult(data ?? {});
+}
+
+export interface GenerateProgress {
+  active: boolean;
+  progress?: { percent?: unknown; status?: unknown; modelId?: unknown };
+}
+
+/** Latest engine progress for an in-flight generation (null when idle). */
+export async function getGenerateProgress(tabId: number): Promise<GenerateProgress | null> {
+  const data = await runtimeCall<GenerateProgress>('AWM_GENERATE_PROGRESS', { tabId }, 8000);
+  return data ?? null;
+}
+
+/** Abort an in-flight generation. Best-effort: late completions are dropped. */
+export async function cancelGenerate(tabId: number): Promise<boolean> {
+  try {
+    const data = await runtimeCall<{ cancelled?: unknown }>('AWM_GENERATE_CANCEL', { tabId }, 8000);
+    return (data as { cancelled?: unknown } | null)?.cancelled === true;
+  } catch {
+    return false;
+  }
 }
 
 export async function setPreview(tabId: number, css: string, js: string): Promise<void> {

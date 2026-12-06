@@ -3,6 +3,7 @@ dist/
 dist-firefox/
 dashboard/dist/
 dashboard/.env
+src/buildMark.ts
 .npm-cache/
 *.log
 .DS_Store

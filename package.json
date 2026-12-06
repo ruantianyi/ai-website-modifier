@@ -8,17 +8,21 @@
     "dev": "node scripts/build.mjs --watch",
     "build": "node scripts/build.mjs",
     "build:firefox": "node scripts/build.mjs --firefox",
+    "pretypecheck": "node scripts/ensure-build-mark.mjs",
     "typecheck": "tsc --noEmit",
+    "pretest": "node scripts/ensure-build-mark.mjs",
     "test": "vitest run",
     "smoke": "node scripts/smoke.mjs",
     "icons": "node scripts/make-icons.mjs"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.2",
+    "@mlc-ai/web-llm": "^0.2.89",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
+    "@types/chrome": "^0.3.10",
     "@types/node": "^20.11.0",
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",

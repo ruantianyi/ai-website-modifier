@@ -1,12 +1,12 @@
 /**
- * AI Website Modifier — anonymous auto-browse: AI planner loop.
+ * AI Website Modifier  - anonymous auto-browse: AI planner loop.
  *
  * Runs one autonomous session at a time: observe the driven tab, ask the
  * configured AI what to do next, execute exactly one human-driven action,
  * repeat until done. Every action replays through DriveSession (trusted
  * debugger input + human motion), tabs live in their own "AI Browse" tab
  * group, and the session takes human-like breaks (up to a minute every
- * 5–15 minutes).
+ * 5-15 minutes).
  *
  * Safety rails (hard rules, also in the planner prompt):
  *  - Never touch password or file inputs, never submit logins/payments.
@@ -19,12 +19,12 @@ import { generateAuto, listConfiguredProviders, PROVIDER_META } from '../ai/prov
 import type { ChatMessage } from '../ai/providers.js';
 import { DriveSession, AutoBrowseError } from './driver.js';
 import {
-  activateTab,
   closeOwnedTab,
   openGroupedTab,
   ownedTabIds,
   tabUrl,
 } from './group.js';
+import { createPresenceMarker, enforcePresence } from './presence.js';
 import { mulberry32, nextBreakInMs, randomSeed, thinkPauseMs, type Rng } from './human.js';
 
 export interface AutoTask {
@@ -63,6 +63,8 @@ export interface AutoSessionState {
   currentUrl: string | null;
   log: AutoLogEntry[];
   error?: string;
+  /** Per-run presence marker (random: a fixed window key would fingerprint us). */
+  presenceMarker?: string;
 }
 
 const STATE_KEY = 'awm_auto_state';
@@ -107,6 +109,7 @@ async function readState(): Promise<AutoSessionState> {
       currentUrl: typeof s.currentUrl === 'string' ? s.currentUrl : null,
       log: Array.isArray(s.log) ? (s.log as AutoLogEntry[]).slice(-MAX_LOG) : [],
       ...(typeof s.error === 'string' ? { error: s.error } : {}),
+      ...(typeof s.presenceMarker === 'string' ? { presenceMarker: s.presenceMarker } : {}),
     };
   } catch {
     return fallback;
@@ -135,7 +138,7 @@ async function tabsSend(tabId: number, message: Record<string, unknown>): Promis
     const send = chromeTabs?.sendMessage;
     if (chromeTabs && typeof send === 'function') await send.call(chromeTabs, tabId, message);
   } catch {
-    /* content script absent — driving still works via debugger */
+    /* content script absent - driving still works via debugger */
   }
 }
 
@@ -280,6 +283,7 @@ export class AutoRunner {
   private stopFlag = false;
   private nextBreakAt = 0;
   private history: string[] = [];
+  private readonly presenceMarker: string;
 
   constructor(task: AutoTask) {
     this.task = {
@@ -287,6 +291,7 @@ export class AutoRunner {
       maxSteps: Math.max(1, Math.min(HARD_MAX_STEPS, task.maxSteps ?? DEFAULT_MAX_STEPS)),
     };
     this.rng = mulberry32(randomSeed());
+    this.presenceMarker = createPresenceMarker();
     this.state = {
       status: 'idle',
       goal: task.goal,
@@ -294,6 +299,7 @@ export class AutoRunner {
       steps: 0,
       currentUrl: null,
       log: [],
+      presenceMarker: this.presenceMarker,
     };
   }
 
@@ -321,10 +327,11 @@ export class AutoRunner {
         steps: 0,
         currentUrl: null,
         log: [],
+        presenceMarker: this.presenceMarker,
       };
       await writeState(this.state);
-      const first = await openGroupedTab(startUrl, true);
-      await this.switchToTab(first);
+      const first = await openGroupedTab(startUrl, false);
+      await this.attachToTab(first);
       for (const action of actions) {
         if (this.stopFlag) {
           outcomes.push('stopped');
@@ -360,7 +367,13 @@ export class AutoRunner {
     await writeState(this.state);
   }
 
-  private async switchToTab(tabId: number): Promise<void> {
+  /**
+   * Attach driving to a tab WITHOUT activating it: the user keeps their own
+   * focused window while the site sees a focused, visible, active tab
+   * (see presence.ts). Never call tabs.update({active}) here - stealing
+   * focus is exactly what the masquerade exists to avoid.
+   */
+  private async attachToTab(tabId: number): Promise<void> {
     if (this.session) {
       try {
         await tabsSend(this.tabId, { type: 'AWM_AUTOMATION_STOP', tabId: this.tabId });
@@ -371,9 +384,16 @@ export class AutoRunner {
       this.session = null;
     }
     this.tabId = tabId;
-    await activateTab(tabId);
+    // Arm the active-tab masquerade before the first observation so the
+    // page never sees a backgrounded tab - best effort, never fatal.
+    const armed = await enforcePresence(tabId, null, this.presenceMarker).catch(
+      () => 'failed' as const,
+    );
+    if (armed !== 'applied') {
+      await this.log('error', `Presence masquerade ${armed} on attach; site may see a background tab.`);
+    }
     // Wait for the content script (fresh tabs inject async) BEFORE telling
-    // it to suspend — otherwise START is lost and artifacts leak in.
+    // it to suspend - otherwise START is lost and artifacts leak in.
     const start = Date.now();
     while (Date.now() - start < 8000) {
       try {
@@ -410,9 +430,13 @@ export class AutoRunner {
       {
         role: 'user',
         content:
-          `Goal: ${this.task.goal.slice(0, 1000)}\n` +
-          `Step ${this.state.steps + 1} of ${this.task.maxSteps}.\n${observation}\n` +
-          (this.history.length > 0 ? `Recent: ${this.history.slice(-6).join(' | ')}\n` : '') +
+          `Goal: ${this.task.goal.slice(0, 1000)}
+` +
+          `Step ${this.state.steps + 1} of ${this.task.maxSteps}.
+${observation}
+` +
+          (this.history.length > 0 ? `Recent: ${this.history.slice(-6).join(' | ')}
+` : '') +
           'Reply with ONE JSON action only.',
       },
     ];
@@ -456,8 +480,8 @@ export class AutoRunner {
     switch (action.action) {
       case 'goto': {
         const url = /^https?:\/\//i.test(action.url) ? action.url : `https://${action.url}`;
-        const id = await openGroupedTab(url, true);
-        await this.switchToTab(id);
+        const id = await openGroupedTab(url, false);
+        await this.attachToTab(id);
         await sleep(2500);
         return `opened ${url}`;
       }
@@ -472,7 +496,7 @@ export class AutoRunner {
         await closeOwnedTab(this.tabId);
         const rest = ownedTabIds();
         if (rest.length > 0) {
-          await this.switchToTab(rest[rest.length - 1]);
+          await this.attachToTab(rest[rest.length - 1]);
           return 'closed tab, switched to another agent tab';
         }
         return 'closed tab (no agent tabs left)';
@@ -535,14 +559,15 @@ export class AutoRunner {
       steps: 0,
       currentUrl: null,
       log: [],
+      presenceMarker: this.presenceMarker,
     };
     this.nextBreakAt = Date.now() + nextBreakInMs(this.rng);
     await writeState(this.state);
     try {
       await this.log('info', `Goal: ${this.task.goal.slice(0, 300)}`);
       const startUrl = this.task.startUrl?.trim() || 'https://www.google.com';
-      const first = await openGroupedTab(startUrl, true);
-      await this.switchToTab(first);
+      const first = await openGroupedTab(startUrl, false);
+      await this.attachToTab(first);
       await sleep(2500);
 
       while (this.state.steps < (this.task.maxSteps ?? DEFAULT_MAX_STEPS)) {
@@ -556,11 +581,11 @@ export class AutoRunner {
           await this.log('info', 'Wall-clock limit reached (45 min). Stopping.');
           break;
         }
-        // Human break: up to a minute, every 5–15 minutes.
+        // Human break: up to a minute, every 5-15 minutes.
         if (Date.now() >= this.nextBreakAt && this.session) {
           this.state.status = 'paused';
           await writeState(this.state);
-          await this.log('break', 'Taking a human-like break…');
+          await this.log('break', 'Taking a human-like break...');
           const took = await this.session.takeBreak().catch(() => 0);
           await this.log('break', `Break over (${Math.round(took / 1000)}s). Resuming.`);
           this.nextBreakAt = Date.now() + nextBreakInMs(this.rng);
@@ -575,17 +600,33 @@ export class AutoRunner {
         }
         const url = (await tabUrl(this.tabId)) ?? '(unknown url)';
         this.state.currentUrl = url;
+        // Re-arm the masquerade whenever it is missing. Patches die with
+        // the document — including same-URL reloads, which a URL-equality
+        // gate would miss — so probe every iteration (one cheap evaluate)
+        // instead of tracking URLs.
+        const armed = await session.probePresence(this.presenceMarker).catch(() => false);
+        if (!armed) {
+          const result = await enforcePresence(this.tabId, null, this.presenceMarker).catch(
+            () => 'failed' as const,
+          );
+          if (result !== 'applied') {
+            await this.log('error', `Presence masquerade ${result}; site may see a background tab.`);
+          }
+        }
         await sleep(thinkPauseMs(this.rng) / 2);
         const els = await session.listInteractives(60).catch(() => []);
         const scroll = await session.scrollState().catch(() => null);
         const observation =
-          `URL: ${url}\n` +
-          (scroll ? `Scroll: y=${scroll.y}/${scroll.ph - scroll.vh} viewport=${scroll.vw}x${scroll.vh}\n` : '') +
-          `Interactive elements:\n${this.describeElements(els)}`;
+          `URL: ${url}
+` +
+          (scroll ? `Scroll: y=${scroll.y}/${scroll.ph - scroll.vh} viewport=${scroll.vw}x${scroll.vh}
+` : '') +
+          `Interactive elements:
+${this.describeElements(els)}`;
         const action = await this.plan(observation);
         await this.log(
           'plan',
-          `${action.action}${action.action !== 'done' && 'reason' in action && action.reason ? ` — ${action.reason}` : ''}`,
+          `${action.action}${action.action !== 'done' && 'reason' in action && action.reason ? ` - ${action.reason}` : ''}`,
         );
         if (action.action === 'done') {
           this.state.status = 'done';

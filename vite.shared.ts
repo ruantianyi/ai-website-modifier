@@ -104,16 +104,12 @@ function entryConfig(
   fileName: string,
   globalName: string,
   plugins: Plugin[] = [],
-  offscreen = false,
 ): UserConfig {
   return defineConfig({
     publicDir: false,
     plugins,
     define: {
       __RESTYLE_BROWSER__: JSON.stringify(browser),
-      // True only in ai-offscreen.js: gates the Transformers.js engine
-      // import so it bundles exactly once (service workers can't run it).
-      __AWM_OFFSCREEN__: JSON.stringify(offscreen),
     },
     build: {
       outDir: outDirFor(browser),
@@ -128,11 +124,10 @@ function entryConfig(
         fileName: () => fileName,
       },
       rollupOptions: {
-        // WebLLM stays external (optional peer, resolved at runtime; a
-        // missing package rejects and falls back to other backends).
-        // Transformers.js IS bundled (inlined below) so the WASM backend
-        // works in the shipped extension with zero extra installs.
-        external: ['@mlc-ai/web-llm'],
+        // The IIFE entry bundles (background/content) never reach the heavy
+        // runtimes: localModels only ever talks to them through the
+        // offscreen bridge, whose implementation lives in ai-worker.js.
+        external: [],
         output: { inlineDynamicImports: true },
       },
     },
@@ -147,7 +142,6 @@ function pagesConfig(browser: BrowserTarget): UserConfig {
     plugins: [react()],
     define: {
       __RESTYLE_BROWSER__: JSON.stringify(browser),
-      __AWM_OFFSCREEN__: JSON.stringify(false),
     },
     build: {
       outDir: path.resolve(dirname, outDirFor(browser)),
@@ -156,8 +150,9 @@ function pagesConfig(browser: BrowserTarget): UserConfig {
       target: 'es2022',
       minify: 'esbuild',
       rollupOptions: {
-        // WebLLM stays an optional runtime peer; Transformers.js is bundled.
-        external: ['@mlc-ai/web-llm'],
+        // The options preload path keeps @vite-ignore guards (dead code,
+        // never called); the offscreen bridge is the only live path.
+        external: [],
         input: {
           popup: path.resolve(dirname, 'src/popup.html'),
           options: path.resolve(dirname, 'src/options.html'),
@@ -178,6 +173,8 @@ export function createExtensionConfigs(browser: BrowserTarget): UserConfig[] {
     ),
     entryConfig(browser, 'src/content/content.ts', 'content.js', 'AwmContent'),
     pagesConfig(browser),
-    entryConfig(browser, 'src/ai-offscreen-main.ts', 'ai-offscreen.js', 'AwmOffscreen', [], true),
+    entryConfig(browser, 'src/ai-offscreen-main.ts', 'ai-offscreen.js', 'AwmOffscreen'),
+    // NOTE: ai-worker.js has its own config (vite.worker.config.ts) — the
+    // engine worker must build as native ESM, never IIFE.
   ];
 }

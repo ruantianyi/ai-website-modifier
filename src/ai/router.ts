@@ -289,7 +289,7 @@ async function runCloudFix(args: CloudFixArgs): Promise<GenerateFixResult> {
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
     throw new FixError(
-      `Cloud model (${PROVIDER_LABELS[provider]}) returned unparseable output: ${detail}`,
+      `Cloud model (${PROVIDER_LABELS[provider] ?? provider}) returned unparseable output: ${detail}`,
       'PARSE_FAILED',
     );
   }
@@ -311,6 +311,156 @@ async function runCloudFix(args: CloudFixArgs): Promise<GenerateFixResult> {
       onStage: options.onStage,
     },
   );
+}
+
+/**
+ * Compact second-chance prompt for tiny local models (catalog quality <= 2).
+ * Node-verified shape (greedy Llama-3.2-1B, 15 prompt variants): the user
+ * instruction plus a SHORT ranked selector menu ("choose the best selector
+ * from this list") plus one concrete rule with an absolute code-only
+ * demand. Every deviation was measured to fail:
+ * - no menu: the model guesses `body` / bare `adbanner` (it cannot infer
+ *   `.ad-banner` from words);
+ * - `body`/`html` in the menu: the model fixates on body and emits
+ *   `-moz-` soup (unless the prompt shows page-level intent);
+ * - 8+ menu items: choice overload, markdown tutorials (cap is 6);
+ * - fence permission: primes "## Step N" tutorial mode;
+ * - sampling: browser-measured sweet spot is 0.2 for primed prompts
+ *   (tiny models are clamped there; Node disagrees, the browser ships).
+ * The picked element's selector leads when present. The full snapshot
+ * prompt stays as the second attempt so complex prompts keep DOM context.
+ *
+ * Hide/remove prompts get completion priming: the prompt ends inside an
+ * open fence with `{top-menu-selector} { display:` and the model completes
+ * ` none; }` — node-verified IDENTICAL across greedy/0.01/0.3, immune to
+ * the backend sampling divergence that broke run18. Callers MUST prepend
+ * `primeTail` to the raw output before parsing (the rule spans both).
+ */
+export function buildTinyRetryPrompt(input: {
+  prompt: string;
+  targetSelector?: string;
+  presentSelectors: string[];
+}): { prompt: string; primeTail: string } {
+  const menu = rankCompactSelectors(input.prompt, input.targetSelector, input.presentSelectors);
+  const target = input.targetSelector?.trim();
+  const top = menu.length > 0 ? menu[0] : undefined;
+  const primeTail =
+    top !== undefined && HIDE_INTENT.test(input.prompt) ? `\`\`\`css\n${top} {\n  display:` : '';
+  return {
+    prompt:
+      `${input.prompt.trim()}\n\n` +
+      (target ? `Target element: ${target}.\n` : '') +
+      (menu.length > 0 ? `Choose the best selector from this list: ${menu.join(', ')}\n` : '') +
+      `Write one CSS rule for this change. Output only CSS, nothing else.` +
+      (primeTail ? `\n\n${primeTail}` : ''),
+    primeTail,
+  };
+}
+
+/** Hide/remove intents whose completion can be primed (see above). */
+export const HIDE_INTENT =
+  /\b(hide|hides|hidden|hiding|remove|removes|removing|removed|block|blocks|blocking|blocked|delete|deletes|deleting|deleted|dismiss|dismisses|get rid of|take away|take out)\b/i;
+
+/** Token budget for a primed attempt: the rule completes in ~15 tokens. */
+export const PRIMED_MAX_TOKENS = 128;
+
+/** Menu cap: node-verified (7 passes, 8 derails; 6 keeps margin). */
+export const COMPACT_MAX_SELECTORS = 6;
+
+/**
+ * Pull candidate selectors from raw snapshot HTML (class + id attributes
+ * only — never bare tags: `body` derails 1B models and `div` invites
+ * page-wiping rules). The live probe list covers critical selectors only,
+ * so on most pages this is the menu's only source of element hooks.
+ * Script/style/noscript/template bodies are stripped first so `class="…"`
+ * inside JS strings or CSS text cannot mint phantom selectors (the
+ * snapshot cleaner usually removes them already; this is belt-and-braces
+ * for direct callers).
+ */
+export function extractHtmlSelectors(html: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const clean = html.replace(
+    /<(script|style|noscript|template)\b[\s\S]*?<\/\1\s*>/gi,
+    ' ',
+  );
+  const push = (selector: string): void => {
+    if (out.length >= 40 || seen.has(selector)) return;
+    seen.add(selector);
+    out.push(selector);
+  };
+  const attrRe = /\b(class|id)\s*=\s*["']([^"']{1,200})["']/gi;
+  let match: RegExpExecArray | null;
+  while ((match = attrRe.exec(clean)) !== null) {
+    const kind = match[1].toLowerCase();
+    for (const token of match[2].split(/\s+/)) {
+      const clean = token.replace(/[^a-zA-Z0-9_-]/g, '');
+      if (clean.length < 2) continue;
+      push(kind === 'id' ? `#${clean}` : `.${clean}`);
+    }
+  }
+  return out;
+}
+
+/** Prompts that legitimately target the whole page (body/html allowed). */
+const PAGE_INTENT = /\b(dark|light|background|page|site|whole|entire|theme|fonts?|readab|everything|compact|spacing|layout)\b/i;
+
+const TINY_STOPWORDS = new Set([
+  'the', 'a', 'an', 'to', 'of', 'on', 'in', 'it', 'my', 'this', 'that', 'and', 'or', 'for',
+  'is', 'are', 'be', 'with', 'please', 'me', 'so', 'too', 'very',
+]);
+
+function promptTokens(prompt: string): Set<string> {
+  const out = new Set<string>();
+  for (const tok of prompt.toLowerCase().split(/[^a-z0-9]+/)) {
+    if (tok.length >= 2 && !TINY_STOPWORDS.has(tok)) out.add(tok);
+  }
+  return out;
+}
+
+function selectorTokens(selector: string): string[] {
+  return selector
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((tok) => tok.length >= 2);
+}
+
+/**
+ * Rank page selectors for the compact menu: keyword overlap with the prompt
+ * first (stable — snapshot order breaks ties), `body`/`html`/`*` excluded
+ * unless the prompt shows page-level intent, capped at 6. The picked target
+ * leads when present (it is the answer in element mode).
+ */
+export function rankCompactSelectors(
+  prompt: string,
+  targetSelector: string | undefined,
+  presentSelectors: string[],
+): string[] {
+  const target = targetSelector?.trim();
+  const words = promptTokens(prompt);
+  const pageLevel = PAGE_INTENT.test(prompt);
+  const seen = new Set<string>();
+  const scored: Array<{ selector: string; score: number; index: number }> = [];
+  presentSelectors.forEach((raw, index) => {
+    if (typeof raw !== 'string') return;
+    const selector = raw.trim();
+    if (!selector || seen.has(selector)) return;
+    seen.add(selector);
+    const lower = selector.toLowerCase();
+    if (!pageLevel && (lower === 'body' || lower === 'html' || lower === '*')) return;
+    let score = 0;
+    for (const tok of selectorTokens(selector)) {
+      if (words.has(tok)) score += 2;
+    }
+    scored.push({ selector, score, index });
+  });
+  scored.sort((a, b) => b.score - a.score || a.index - b.index);
+  const ranked = scored.map((s) => s.selector);
+  if (target) {
+    const rest = ranked.filter((s) => s !== target);
+    return [target, ...rest].slice(0, COMPACT_MAX_SELECTORS);
+  }
+  return ranked.slice(0, COMPACT_MAX_SELECTORS);
 }
 
 /**
@@ -395,21 +545,83 @@ export async function generateFix(
   // --- Local-first: $0 and offline-capable. ---
   options.onStage?.('local');
   try {
-    const local = await generateLocal(`${system}\n\n${built.user}`, {
+    const localArgs = {
       ...(options.localModelId ? { modelId: options.localModelId } : {}),
       ...(typeof options.temperature === 'number' ? { temperature: options.temperature } : {}),
       ...(typeof options.maxTokens === 'number' ? { maxTokens: options.maxTokens } : {}),
       ...(options.signal ? { signal: options.signal } : {}),
       ...(options.onProgress ? { onProgress: options.onProgress } : {}),
+    };
+    // Tiny explicitly-picked models (catalog quality <= 2) go compact FIRST:
+    // the short directive prefills in seconds and parses reliably (live-AI
+    // E2E 8/8), while the full snapshot prompt costs minutes and often
+    // yields empty fences from 1B models. The full prompt stays as the
+    // second attempt so complex prompts keep their DOM context.
+    const fullPrompt = `${system}\n\n${built.user}`;
+    const compact = buildTinyRetryPrompt({
+      prompt: input.prompt,
+      ...(input.targetSelector ? { targetSelector: input.targetSelector } : {}),
+      // Live probes cover critical selectors only, so the menu also mines
+      // the raw snapshot HTML for class/id hooks (no bare tags — `body`
+      // derails 1B models). Without this the menu is empty on most pages
+      // and the model guesses `body` / bare words.
+      presentSelectors: [...presentSelectors, ...extractHtmlSelectors(rawText ?? '')],
     });
+    const pickedTiny = options.localModelId
+      ? (() => {
+          const info = getModelInfo(options.localModelId);
+          return !!info && info.quality <= 2;
+        })()
+      : false;
+    // Primed attempts complete inside the scaffold: prepend the prime tail
+    // before parsing (the rule spans prompt + output) and cap tokens (the
+    // rule completes in ~15; the rest would be tutorial rambling).
+    const primedArgs = {
+      ...localArgs,
+      maxTokens: Math.min(localArgs.maxTokens ?? PRIMED_MAX_TOKENS, PRIMED_MAX_TOKENS),
+    };
+    const firstPrompt = pickedTiny ? compact.prompt : fullPrompt;
+    const firstPrime = pickedTiny ? compact.primeTail : '';
+    const firstArgs = pickedTiny && compact.primeTail ? primedArgs : localArgs;
+    const secondPrompt = pickedTiny ? fullPrompt : compact.prompt;
+    const secondPrime = pickedTiny ? '' : compact.primeTail;
+    let local = await generateLocal(firstPrompt, firstArgs);
     const source: AiProviderId = local.backend === 'chrome-nano' ? 'chrome-ai' : 'local';
     const weakReasons = [...local.weakReasons];
     let parsed: ParsedFix | undefined;
     try {
       // Local path accepts raw CSS too (tiny models fumble strict JSON).
-      parsed = parseLocalFix(local.text);
+      parsed = parseLocalFix(firstPrime + local.text);
     } catch (err) {
-      weakReasons.push(`model output unparseable (${err instanceof Error ? err.message : String(err)})`);
+      weakReasons.push(
+        `model output unparseable (${err instanceof Error ? err.message : String(err)})`,
+      );
+    }
+
+    // One second attempt for tiny models, with whichever prompt was not
+    // tried first (compact-first when explicitly picked, compact-retry when
+    // auto-picked and fumbling).
+    if (!parsed && !local.weakOutput) {
+      const tiny = local.modelId ? getModelInfo(local.modelId) : undefined;
+      if (tiny && tiny.quality <= 2) {
+        throwIfAborted(options.signal);
+        options.onStage?.('local');
+        try {
+          const secondArgs = !pickedTiny && secondPrime ? primedArgs : localArgs;
+          local = await generateLocal(secondPrompt, secondArgs);
+          weakReasons.push(...local.weakReasons);
+          parsed = parseLocalFix(secondPrime + local.text);
+          weakReasons.push(
+            pickedTiny
+              ? 'full-prompt fallback succeeded after unparseable compact output'
+              : 'compact retry succeeded after unparseable first output',
+          );
+        } catch (err) {
+          weakReasons.push(
+            `second attempt failed (${err instanceof Error ? err.message : String(err)})`,
+          );
+        }
+      }
     }
 
     if (!local.weakOutput && parsed) {

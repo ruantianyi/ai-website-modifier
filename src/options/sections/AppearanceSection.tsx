@@ -26,7 +26,7 @@ export function AppearanceSection({ settings, update }: Props) {
     <Section
       id="appearance"
       title="Appearance"
-      description="How ReStyle itself looks. Changes apply instantly to this page and the popup."
+      description="How the extension itself looks. Changes apply instantly to this page and the popup."
     >
       <SettingRow
         label="Theme"
@@ -96,13 +96,13 @@ export function AppearanceSection({ settings, update }: Props) {
         }
       />
       <SettingRow
-        label="Show preview badge"
-        hint="Floating “ReStyled” badge on pages with active restyles; click it to reopen the popup."
+        label="Toolbar status badge"
+        hint="ON/OFF badge on the toolbar icon for sites with an active restyle."
         htmlFor="ap-badge"
         control={
           <Toggle
             id="ap-badge"
-            label="Show preview badge"
+            label="Toolbar status badge"
             checked={s.showPreviewBadge}
             onChange={(v) => update('appearance', { showPreviewBadge: v })}
           />
@@ -119,8 +119,8 @@ export function AppearanceSection({ settings, update }: Props) {
             Accent button
           </span>
           {s.showPreviewBadge && (
-            <span className="rounded-full border px-2 py-0.5 text-[11px] font-semibold" style={{ borderColor: s.accentColor, color: s.accentColor }}>
-              ✓ReStyled
+            <span className="rounded-md px-2 py-0.5 text-[11px] font-bold text-white" style={{ backgroundColor: s.accentColor }}>
+              ON
             </span>
           )}
         </div>

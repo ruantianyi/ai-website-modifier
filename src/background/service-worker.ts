@@ -38,6 +38,11 @@ import {
   type ProviderId,
 } from '../ai/providers.js';
 import { FixError, generateFix } from '../ai/router.js';
+import { BUILD_MARK } from '../buildMark.js';
+
+// E2E freshness signal: harnesses compare this against the staged bundle
+// and fail fast on mismatch (loadUnpacked does not refresh installed code).
+(globalThis as Record<string, unknown>).__awmBuildMark = BUILD_MARK;
 import type { AiProviderId, FixMode } from '../ai/types.js';
 import {
   BROKEN_MIN_SELECTORS,
@@ -287,7 +292,9 @@ function fixModeFor(mode: AiMode): FixMode {
 
 function preferredProviders(order: string[]): ProviderId[] {
   const valid = new Set<string>(PROVIDER_IDS);
-  return order.filter((p): p is ProviderId => valid.has(p));
+  // User-defined `custom:<id>` endpoints ride alongside ProviderIds; the
+  // provider layer (generateWithProvider) resolves them at runtime.
+  return order.filter((p) => valid.has(p) || p.startsWith('custom:')) as ProviderId[];
 }
 
 /** Resolve which local model id to request, honoring the built-in AI pref. */
@@ -428,6 +435,22 @@ interface GenerateArgs {
   tabId: number;
 }
 
+interface GenerateProgress {
+  /** 0–100 */
+  percent: number;
+  status: string;
+  modelId?: string;
+}
+
+interface GenerateJob {
+  controller: AbortController;
+  progress: GenerateProgress | null;
+  startedAt: number;
+}
+
+/** In-flight generations keyed by tab. Lets the popup poll progress and cancel. */
+const generateJobs = new Map<number, GenerateJob>();
+
 async function handleGenerate(args: GenerateArgs): Promise<Record<string, unknown>> {
   const prompt = (args.prompt ?? '').trim();
   if (!prompt) throw new Error('Describe the change first.');
@@ -466,6 +489,23 @@ async function handleGenerate(args: GenerateArgs): Promise<Record<string, unknow
   await syncProviderEndpoints(v1);
   const targetSelector =
     args.mode === 'element' && args.selector?.trim() ? args.selector.trim() : undefined;
+  const controller = new AbortController();
+  const job: GenerateJob = {
+    controller,
+    progress: { percent: 0, status: 'starting' },
+    startedAt: Date.now(),
+  };
+  // A second generate for the same tab aborts the first: otherwise the old
+  // run keeps consuming GPU/CPU with its progress and result going nowhere.
+  const previous = generateJobs.get(args.tabId);
+  if (previous && previous !== job) {
+    try {
+      previous.controller.abort();
+    } catch {
+      /* already settled */
+    }
+  }
+  generateJobs.set(args.tabId, job);
   let fix;
   try {
     fix = await generateFix(
@@ -484,11 +524,22 @@ async function handleGenerate(args: GenerateArgs): Promise<Record<string, unknow
         cloudFallback: v1.aiModel.cloudFallback,
         temperature: v1.aiModel.temperature,
         maxTokens: v1.aiModel.maxTokens,
+        signal: controller.signal,
+        onProgress: (report) => {
+          job.progress = {
+            percent: Math.max(0, Math.min(100, Math.round(report.percent))),
+            status: report.status,
+            ...(report.modelId ? { modelId: report.modelId } : {}),
+          };
+        },
       },
     );
   } catch (err) {
+    if (controller.signal.aborted) throw new Error('Generation cancelled.');
     if (err instanceof FixError) throw new Error(err.message);
     throw new Error(err instanceof Error ? err.message : String(err));
+  } finally {
+    if (generateJobs.get(args.tabId) === job) generateJobs.delete(args.tabId);
   }
 
   // JS is NEVER auto-applied: CSS-only execution keeps every fix safe.
@@ -1044,6 +1095,18 @@ async function routeMessage(message: unknown, sender: MessageSender): Promise<un
         ...(typeof msg.selector === 'string' ? { selector: msg.selector } : {}),
         tabId: msg.tabId as number,
       });
+    case 'AWM_GENERATE_PROGRESS': {
+      const job = typeof msg.tabId === 'number' ? generateJobs.get(msg.tabId) : undefined;
+      return { active: !!job, ...(job?.progress ? { progress: job.progress } : {}) };
+    }
+    case 'AWM_GENERATE_CANCEL': {
+      const job = typeof msg.tabId === 'number' ? generateJobs.get(msg.tabId) : undefined;
+      if (job) {
+        job.controller.abort();
+        generateJobs.delete(msg.tabId as number);
+      }
+      return { cancelled: !!job };
+    }
     case 'AWM_PREVIEW_SET': {
       if (typeof msg.tabId !== 'number') throw new Error('No target tab.');
       await ensureContentScript(msg.tabId);
