@@ -31,6 +31,27 @@ export interface AutoHealSettings {
 
 export type AdBlockerMode = 'off' | 'light' | 'aggressive';
 
+export interface AiVisionSettings {
+  enabled: boolean;
+  consentOnline: boolean;
+  /** Epoch ms when online-screenshot consent was given (30-day expiry). */
+  consentAt?: number;
+  minConfidence: number;
+}
+
+export interface FeatureModelChoice {
+  kind: 'inherit' | 'cloud' | 'local';
+  providerId?: string;
+  model?: string;
+  localModelId?: string;
+}
+
+export interface FeatureModelsSettings {
+  heal: FeatureModelChoice;
+  adVision: FeatureModelChoice;
+  autoBrowse: FeatureModelChoice;
+}
+
 export interface AdBlockerSettings {
   enabled: boolean;
   /** off = nothing; light = network blocklist; aggressive = + AI cosmetic hiding. */
@@ -39,6 +60,7 @@ export interface AdBlockerSettings {
   cosmeticFiltering: boolean;
   /** Hostnames that are never filtered. */
   allowlist: string[];
+  aiVision: AiVisionSettings;
 }
 
 import type { CustomEndpoint } from '../ai/providers.js';
@@ -119,6 +141,7 @@ export interface ReStyleSettings {
   version: 1;
   autoHeal: AutoHealSettings;
   adBlocker: AdBlockerSettings;
+  featureModels: FeatureModelsSettings;
   aiModel: AiModelSettings;
   sharing: SharingSettings;
   appearance: AppearanceSettings;
@@ -142,6 +165,12 @@ export const DEFAULT_SETTINGS: ReStyleSettings = {
     blockTrackers: true,
     cosmeticFiltering: true,
     allowlist: [],
+    aiVision: { enabled: false, consentOnline: false, minConfidence: 0.75 },
+  },
+  featureModels: {
+    heal: { kind: 'inherit' },
+    adVision: { kind: 'inherit' },
+    autoBrowse: { kind: 'inherit' },
   },
   aiModel: {
     mode: 'auto',
@@ -248,6 +277,48 @@ export function mergeSettings(stored: unknown): ReStyleSettings {
     const patch = stored[section];
     if (isRecord(patch)) {
       Object.assign(out[section] as unknown as Record<string, unknown>, patch);
+    }
+  }
+  // Nested defaults for blobs stored before these fields existed.
+  // Section merge above is shallow, so fill nested objects explicitly.
+  const defVision = DEFAULT_SETTINGS.adBlocker.aiVision;
+  const storedVision = (stored as Record<string, unknown>)?.['adBlocker'];
+  if (!isRecord(out.adBlocker.aiVision) || Array.isArray(out.adBlocker.aiVision)) {
+    out.adBlocker.aiVision = { ...defVision };
+  } else {
+    out.adBlocker.aiVision = { ...defVision, ...(out.adBlocker.aiVision as object) };
+  }
+  if (isRecord(storedVision) && !isRecord((storedVision as Record<string, unknown>)['aiVision'])) {
+    out.adBlocker.aiVision = { ...defVision };
+  }
+  if (typeof out.adBlocker.aiVision.enabled !== 'boolean') out.adBlocker.aiVision.enabled = defVision.enabled;
+  if (typeof out.adBlocker.aiVision.consentOnline !== 'boolean') {
+    out.adBlocker.aiVision.consentOnline = defVision.consentOnline;
+  }
+  if (
+    typeof out.adBlocker.aiVision.consentAt !== 'number' ||
+    !Number.isFinite(out.adBlocker.aiVision.consentAt)
+  ) {
+    delete out.adBlocker.aiVision.consentAt;
+  }
+  if (
+    typeof out.adBlocker.aiVision.minConfidence !== 'number' ||
+    !Number.isFinite(out.adBlocker.aiVision.minConfidence)
+  ) {
+    out.adBlocker.aiVision.minConfidence = defVision.minConfidence;
+  }
+  const defFeatures = DEFAULT_SETTINGS.featureModels;
+  if (!isRecord(out.featureModels as unknown)) {
+    out.featureModels = structuredCloneCompat(defFeatures);
+  } else {
+    const feat = out.featureModels as unknown as Record<string, unknown>;
+    for (const key of ['heal', 'adVision', 'autoBrowse'] as const) {
+      const cur = feat[key];
+      if (!isRecord(cur) || (cur['kind'] !== 'inherit' && cur['kind'] !== 'cloud' && cur['kind'] !== 'local')) {
+        feat[key] = { ...defFeatures[key] };
+      } else {
+        feat[key] = { ...defFeatures[key], ...cur };
+      }
     }
   }
   // Cross-field invariants (older blobs may disagree with themselves).

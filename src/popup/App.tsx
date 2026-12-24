@@ -18,6 +18,7 @@ import {
   getActiveTab,
   getGenerateProgress,
   getAuthStatus,
+  getEngineInfo,
   getPendingTarget,
   getSharedDesigns,
   getSiteState,
@@ -25,6 +26,7 @@ import {
   loadDraft,
   openOptionsPage,
   reportBroken,
+  type EngineInfo,
   type ReportOutcome,
   restoreVersion,
   saveDesign,
@@ -127,6 +129,7 @@ export function App() {
   const [sharedFailed, setSharedFailed] = useState(false);
   const [applyingId, setApplyingId] = useState<string | null>(null);
   const [auth, setAuth] = useState<AuthStatus | null>(null);
+  const [engineInfo, setEngineInfo] = useState<EngineInfo | null>(null);
 
   const [notice, setNotice] = useState<Notice | null>(null);
   const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -146,16 +149,18 @@ export function App() {
         setTab(activeTab);
         const key = siteKeyForUrl(activeTab.url);
         setSite(key);
-        const [pendingTarget, authStatus, draft] = await Promise.all([
+        const [pendingTarget, authStatus, draft, engine] = await Promise.all([
           getPendingTarget().catch((): null => null),
           getAuthStatus().catch((): null => null),
           key ? loadDraft(key).catch((): string => '') : Promise.resolve(''),
+          getEngineInfo().catch((): null => null),
         ]);
         if (cancelled) return;
         setTarget(pendingTarget);
         if (pendingTarget) setMode('element');
         setAuth(authStatus);
         setPrompt(draft);
+        setEngineInfo(engine);
         if (key) {
           const [state, versionList] = await Promise.all([
             getSiteState(key),
@@ -625,6 +630,11 @@ export function App() {
         ) : view === 'home' ? (
           <div className="awm-scroll flex-1 space-y-2.5 overflow-y-auto px-3 py-2.5">
             <SetupGuide />
+            {engineInfo?.featureCloud?.adVisionActive === true && (
+              <p className="rounded bg-amber-100 px-2 py-1.5 text-xs text-black">
+                AI ad detection is on: page screenshots are sent online on sites you visit.
+              </p>
+            )}
             <button
               type="button"
               onClick={() => setView('chat')}

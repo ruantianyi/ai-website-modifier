@@ -557,6 +557,36 @@ export function buildCosmeticSelectors(
   return out;
 }
 
+/**
+ * Viewport placement hints for vision candidates (content-side enrichment).
+ * screenDistance is in viewports below the fold top (0 = on screen).
+ */
+export interface VisionScorable {
+  screenDistance?: number;
+  fixed?: boolean;
+  height?: number;
+}
+
+/**
+ * Rank vision candidates so the model sees the most ad-plausible items
+ * first: on-screen (<=0) scores 3, near-fold (0..2) scores 2, far or
+ * unknown scores 1; +1 when fixed/sticky, +1 when tall (>120px).
+ * Ties break by ascending screen distance (unknown last). Pure copy sort.
+ */
+export function scoreVisionCandidates<T extends VisionScorable>(
+  items: ReadonlyArray<T>,
+): T[] {
+  const scored = items.map((item, index) => {
+    const d = item.screenDistance;
+    let score = d !== undefined && !(d > 2) ? (d <= 0 ? 3 : 2) : 1;
+    if (item.fixed === true) score += 1;
+    if (typeof item.height === 'number' && item.height > 120) score += 1;
+    return { item, index, score, dist: typeof d === 'number' ? d : 999 };
+  });
+  scored.sort((a, b) => b.score - a.score || a.dist - b.dist || a.index - b.index);
+  return scored.map((s) => s.item);
+}
+
 /** Compact digest for the AI confirm pass (bounded item count + text). */
 export function toAiDigest(
   url: string,

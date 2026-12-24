@@ -9,8 +9,17 @@ import {
 import { K, normalizeDomain } from '../../storage/keys';
 import { store } from '../../storage/store';
 import { Section, SettingRow } from '../components/Section';
-import { ActionButton, RadioGroup, StoreStatusLine, TextField, Toggle } from '../components/controls';
+import { ActionButton, RadioGroup, Select, StoreStatusLine, TextField, Toggle } from '../components/controls';
+import { FeatureModelPicker } from '../components/FeatureModelPicker';
 import { getAdBlockStats, type AdBlockStats } from '../../shared/messaging';
+import {
+  loadSettings,
+  onSettingsChanged,
+  saveSettings,
+  type FeatureModelChoice,
+  type ReStyleSettings,
+} from '../../shared/settings';
+import { consentValid, featureUsesCloud } from '../../shared/featureModels';
 
 type LocalStatus = 'loading' | 'ready' | 'saving' | 'error';
 
@@ -41,6 +50,48 @@ export function AdBlockerSection() {
   const [probeUrl, setProbeUrl] = useState('');
   const [probe, setProbe] = useState<{ network: boolean; cosmetic: boolean; reason: string } | null>(null);
   const [probing, setProbing] = useState(false);
+  const [v1, setV1] = useState<ReStyleSettings | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    loadSettings().then(
+      (s) => {
+        if (alive) setV1(s);
+      },
+      () => undefined,
+    );
+    const unsubscribe = onSettingsChanged((next) => {
+      if (alive) setV1(next);
+    });
+    return () => {
+      alive = false;
+      unsubscribe();
+    };
+  }, []);
+
+  const persistV1 = (next: ReStyleSettings) => {
+    setV1(next);
+    void saveSettings(next).catch(() => undefined);
+  };
+
+  const saveVision = (patch: { enabled?: boolean; consentOnline?: boolean; consentAt?: number; minConfidence?: number }) => {
+    if (!v1) return;
+    const vision = { ...v1.adBlocker.aiVision, ...patch };
+    // Granting consent stamps the time; dropping it clears both + disables.
+    if (patch.consentOnline === true && patch.consentAt === undefined) {
+      vision.consentAt = Date.now();
+    }
+    if (patch.consentOnline === false) {
+      vision.enabled = false;
+      delete vision.consentAt;
+    }
+    persistV1({ ...v1, adBlocker: { ...v1.adBlocker, aiVision: vision } });
+  };
+
+  const saveAdVisionModel = (choice: FeatureModelChoice) => {
+    if (!v1) return;
+    persistV1({ ...v1, featureModels: { ...v1.featureModels, adVision: choice } });
+  };
 
   useEffect(() => {
     let alive = true;
@@ -155,6 +206,89 @@ export function AdBlockerSection() {
           />
         </div>
       </div>
+
+      {v1 && (
+        <div className="rounded-lg border border-zinc-300 bg-white p-3">
+          <p className="text-sm font-medium text-black">AI visual ad detection</p>
+          <p className="mt-0.5 text-xs text-black">
+            Additional AI pass: looks at a screenshot of the page plus suspicious elements and
+            hides likely ads. Runs after the normal filters.
+          </p>
+          <div className="mt-3 space-y-3">
+            <SettingRow
+              label="Enable AI visual detection"
+              hint="Requires cosmetic filtering to be active on the page."
+              htmlFor="ab-vision-enabled"
+              control={
+                <Toggle
+                  id="ab-vision-enabled"
+                  label="Enable AI visual detection"
+                  checked={v1.adBlocker.aiVision.enabled}
+                  disabled={featureUsesCloud(v1, 'adVision') && !v1.adBlocker.aiVision.consentOnline}
+                  onChange={(v) => saveVision({ enabled: v })}
+                />
+              }
+            />
+            <FeatureModelPicker
+              label="Model for AI ad detection"
+              value={v1.featureModels.adVision}
+              onChange={saveAdVisionModel}
+            />
+            <SettingRow
+              label="Confidence threshold"
+              hint="Lower hides more (more false alarms); higher hides less (safer)."
+              htmlFor="ab-vision-confidence"
+              control={
+                <Select
+                  id="ab-vision-confidence"
+                  label="Confidence threshold"
+                  value={String(v1.adBlocker.aiVision.minConfidence)}
+                  options={[
+                    { value: '0.6', label: 'Hide more (more false alarms)' },
+                    { value: '0.75', label: 'Balanced' },
+                    { value: '0.9', label: 'Hide less (safer)' },
+                  ]}
+                  onChange={(v) => saveVision({ minConfidence: Number(v) })}
+                />
+              }
+            />
+            {featureUsesCloud(v1, 'adVision') ? (
+              <div className="rounded-lg border border-red-400 bg-red-100 p-3">
+                <p className="text-xs font-medium text-black">
+                  Warning: this feature sends your screen online. With an API-key model, a
+                  screenshot of everything visible on the page - text, images and private
+                  content - is sent to the provider on every page where this runs.
+                </p>
+                <label className="mt-2 flex items-start gap-2 text-xs text-black">
+                  <input
+                    type="checkbox"
+                    checked={v1.adBlocker.aiVision.consentOnline}
+                    onChange={(e) => saveVision({ consentOnline: e.target.checked })}
+                    className="mt-0.5"
+                  />
+                  I understand screenshots of my screen will be sent online
+                </label>
+                {consentValid(v1.adBlocker.aiVision) && typeof v1.adBlocker.aiVision.consentAt === 'number' ? (
+                  <p className="text-xs text-black">
+                    Consent given - you will be asked again after{' '}
+                    {new Date(v1.adBlocker.aiVision.consentAt + 30 * 24 * 3600 * 1000).toLocaleDateString()}.
+                  </p>
+                ) : (
+                  v1.adBlocker.aiVision.enabled && (
+                    <p className="rounded bg-amber-100 px-1 text-xs text-black">
+                      Consent expired or missing - AI detection is paused until you tick the box again.
+                    </p>
+                  )
+                )}
+              </div>
+            ) : (
+              <p className="rounded-lg bg-zinc-100 p-3 text-xs text-black">
+                On-device model: screenshots never leave this browser.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
 
       <SettingRow
         label="AI clutter removal"

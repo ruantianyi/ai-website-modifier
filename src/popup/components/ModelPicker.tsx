@@ -77,6 +77,15 @@ export function ModelPicker() {
       >
         {pillText(info)}
       </button>
+      {info &&
+        (info.mode === 'local' || (info.mode === 'auto' && info.providers.length === 0) ? (
+          <p className="text-xs px-1 text-black">On-device model: nothing leaves this browser.</p>
+        ) : (
+          <p className="text-xs px-1 bg-amber-100 rounded text-black">
+            Online model: this page screenshot and content can be sent to{' '}
+            {info.providers[0]?.label ?? info.providers[0]?.id ?? 'the cloud provider'}.
+          </p>
+        ))}
       {open && (
         <>
           <button

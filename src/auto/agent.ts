@@ -16,7 +16,7 @@
  */
 
 import { generateAuto, listConfiguredProviders, PROVIDER_META } from '../ai/providers.js';
-import type { ChatMessage } from '../ai/providers.js';
+import type { ChatMessage, ProviderId } from '../ai/providers.js';
 import { DriveSession, AutoBrowseError } from './driver.js';
 import {
   closeOwnedTab,
@@ -33,6 +33,8 @@ export interface AutoTask {
   maxSteps?: number;
   /** Close agent tabs when the goal completes. Default false (keep for review). */
   closeOnDone?: boolean;
+  /** Pinned cloud provider for the planner (absent = current behaviour). */
+  engine?: { providerId?: string; model?: string };
 }
 
 export type AutoAction =
@@ -441,13 +443,24 @@ ${observation}
       },
     ];
     let lastErr = '';
+    const pinned = this.task.engine?.providerId;
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const res = await generateAuto(messages, {
-          preferredOrder: [...cloud, ...local],
-          temperature: 0.2,
-          maxTokens: 600,
-        });
+        const res = await generateAuto(
+          messages,
+          pinned
+            ? {
+                preferredOrder: [pinned as ProviderId, ...cloud.filter((p) => p !== pinned), ...local.filter((p) => p !== pinned)],
+                ...(this.task.engine?.model ? { model: this.task.engine.model } : {}),
+                temperature: 0.2,
+                maxTokens: 600,
+              }
+            : {
+                preferredOrder: [...cloud, ...local],
+                temperature: 0.2,
+                maxTokens: 600,
+              },
+        );
         const raw = extractActionJson(res.text);
         const action = raw ? coerceAction(raw) : null;
         if (action) return action;

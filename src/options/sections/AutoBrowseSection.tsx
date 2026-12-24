@@ -1,6 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Section, SettingRow } from '../components/Section';
 import { ActionButton, NumberField, TextField, Toggle } from '../components/controls';
+import { FeatureModelPicker } from '../components/FeatureModelPicker';
+import {
+  loadSettings,
+  onSettingsChanged,
+  saveSettings,
+  type FeatureModelChoice,
+  type ReStyleSettings,
+} from '../../shared/settings';
 
 interface AutoStateMsg {
   status: 'idle' | 'running' | 'paused' | 'done' | 'error' | 'stopped';
@@ -56,6 +64,31 @@ export function AutoBrowseSection() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [state, setState] = useState<AutoStateMsg | null>(null);
+  const [v1, setV1] = useState<ReStyleSettings | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    loadSettings().then(
+      (s) => {
+        if (alive) setV1(s);
+      },
+      () => undefined,
+    );
+    const unsubscribe = onSettingsChanged((next) => {
+      if (alive) setV1(next);
+    });
+    return () => {
+      alive = false;
+      unsubscribe();
+    };
+  }, []);
+
+  const saveAutoBrowseModel = (choice: FeatureModelChoice) => {
+    if (!v1) return;
+    const next = { ...v1, featureModels: { ...v1.featureModels, autoBrowse: choice } };
+    setV1(next);
+    void saveSettings(next).catch(() => undefined);
+  };
 
   useEffect(() => {
     runtimeCall<{ supported: boolean }>({ type: 'AWM_AUTO_SUPPORTED' }).then(
@@ -154,6 +187,18 @@ export function AutoBrowseSection() {
         </p>
       </div>
 
+      {v1 && (
+        <>
+          <FeatureModelPicker
+            label="Model for Auto Browse"
+            value={v1.featureModels.autoBrowse}
+            onChange={saveAutoBrowseModel}
+          />
+          <p className="text-xs text-black">
+            On-device models cannot drive Auto Browse yet; choosing one shows an error at start.
+          </p>
+        </>
+      )}
       <SettingRow
         label="Goal"
         hint="Plain language, e.g. “Find the cheapest 4K monitor on example.com and summarize the top 3.”"

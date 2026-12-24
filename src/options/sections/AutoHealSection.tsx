@@ -11,6 +11,14 @@ import { K } from '../../storage/keys';
 import { store } from '../../storage/store';
 import { Section, SettingRow } from '../components/Section';
 import { ActionButton, RadioGroup, StoreStatusLine, Toggle } from '../components/controls';
+import { FeatureModelPicker } from '../components/FeatureModelPicker';
+import {
+  loadSettings,
+  onSettingsChanged,
+  saveSettings,
+  type FeatureModelChoice,
+  type ReStyleSettings,
+} from '../../shared/settings';
 import { listConfiguredProviders } from '../../ai/providers';
 import { RAM_TIER_LABELS, detectRamTier, recommendModels } from '../../ai/localModels';
 
@@ -69,6 +77,31 @@ export function AutoHealSection() {
   const [proposals, setProposals] = useState<HealProposal[]>([]);
   const [proposalBusy, setProposalBusy] = useState<string | null>(null);
   const [proposalMsg, setProposalMsg] = useState<string | null>(null);
+  const [v1, setV1] = useState<ReStyleSettings | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    loadSettings().then(
+      (s) => {
+        if (alive) setV1(s);
+      },
+      () => undefined,
+    );
+    const unsubscribe = onSettingsChanged((next) => {
+      if (alive) setV1(next);
+    });
+    return () => {
+      alive = false;
+      unsubscribe();
+    };
+  }, []);
+
+  const saveHealModel = (choice: FeatureModelChoice) => {
+    if (!v1) return;
+    const next = { ...v1, featureModels: { ...v1.featureModels, heal: choice } };
+    setV1(next);
+    void saveSettings(next).catch(() => undefined);
+  };
 
   useEffect(() => {
     let alive = true;
@@ -248,6 +281,9 @@ export function AutoHealSection() {
           />
         }
       />
+      {v1 && (
+        <FeatureModelPicker label="Model for auto-heal" value={v1.featureModels.heal} onChange={saveHealModel} />
+      )}
       <SettingRow
         label="Notify on heal"
         hint="Show a notice whenever a fix is applied or proposed."

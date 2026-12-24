@@ -63,12 +63,35 @@ export function AutoBrowseRow() {
   const [busy, setBusy] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [engineCloud, setEngineCloud] = useState<boolean | null>(null);
+  const [engineLabel, setEngineLabel] = useState<string>('the cloud provider');
 
   useEffect(() => {
     runtimeCall<{ supported: boolean }>({ type: 'AWM_AUTO_SUPPORTED' }).then(
       (r) => setSupported(r.supported === true),
       () => setSupported(false),
     );
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    runtimeCall<{
+      featureCloud?: { autoBrowseCloud?: unknown; autoBrowseLabel?: unknown };
+    }>({ type: 'AWM_ENGINE_INFO' }).then(
+      (info) => {
+        if (cancelled) return;
+        setEngineCloud(info?.featureCloud?.autoBrowseCloud === true);
+        if (typeof info?.featureCloud?.autoBrowseLabel === 'string') {
+          setEngineLabel(info.featureCloud.autoBrowseLabel);
+        }
+      },
+      () => {
+        if (!cancelled) setEngineCloud(false);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -153,6 +176,17 @@ export function AutoBrowseRow() {
           Full Auto Browse settings
         </button>
       </div>
+
+      {engineCloud === true ? (
+        <p className="mt-1 rounded bg-amber-100 px-1 text-xs text-black">
+          Online model: pages the agent sees - screenshots, content, cursor moves and typing - can
+          be sent to {engineLabel}.
+        </p>
+      ) : (
+        <p className="mt-1 text-xs text-zinc-600">
+          On-device / local model: browsing data stays in this browser.
+        </p>
+      )}
 
       {supported === false ? (
         <p className="mt-1.5 rounded-md border border-amber-600/50 bg-amber-100 px-2 py-1.5 text-xs text-black">

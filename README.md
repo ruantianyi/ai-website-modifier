@@ -8,10 +8,13 @@ Version 0.1.0 · Manifest V3 · Chrome + Firefox · local-first (works fully off
 
 ## What it does
 
-- **1-prompt UI fix** — popup prompt box + click-any-element picker (whole-page or
-  single-element mode). The AI reads your prompt, a cleaned DOM snapshot, and a
-  screenshot, then generates CSS (any JS the model suggests is shown in the UI
-  but never applied — CSS only, by design).
+- **1-prompt UI fix** — per-tab side panel (Chrome/Edge) with Home / Chat /
+  Auto Browse / Find a look views (Firefox uses a popup), plus a
+  click-any-element picker (whole-page or single-element mode). The Chat bar
+  has a Mode selector (Auto default — the AI picks Modify website vs Auto
+  Browse, or both) and a model selector pill. The AI reads your prompt, a
+  cleaned DOM snapshot, and a screenshot, then generates CSS (any JS the model
+  suggests is shown in the UI but never applied — CSS only, by design).
 - **Live preview** — Before/After toggle, Undo, and a *Don't break the site*
   gate: if a fix hides a login, checkout, or video control, it warns and
   auto-repairs the CSS instead of applying it.
@@ -27,7 +30,11 @@ Version 0.1.0 · Manifest V3 · Chrome + Firefox · local-first (works fully off
   blocklists (32 ad + 86 aggressive + 42 tracker rules) plus on-page AI
   detection of sponsored posts, popups, cookie walls, and clutter. Login,
   checkout, paywalls, and players are never touched. 1-click disable per site,
-  per-site allowlist.
+  per-site allowlist. Opt-in **AI visual ad detection** sends screenshot tiles
+  of the whole page (look-ahead order) plus suspicious elements to the chosen
+  model; cloud/API-key use needs screenshot consent ticked in Settings
+  (expires after 30 days, and the home view shows an indicator while sending
+  online); the on-device model never sends screenshots.
 - **Every AI provider (BYOK)** — OpenAI, Anthropic, Gemini, Mistral, Groq,
   Together, OpenRouter, DeepSeek, xAI, Cohere, Fireworks, Perplexity, Azure
   OpenAI, any OpenAI-compatible endpoint, plus local Ollama / LM Studio.
@@ -64,7 +71,7 @@ Build first (see below), then:
 
 **Chrome / Edge / Brave**
 
-1. Open `chrome://extensions`.
+1. Open `chrome://extensions` (`edge://extensions` in Edge).
 2. Enable **Developer mode** (top-right).
 3. Click **Load unpacked** and select the `dist/` folder.
 4. Pin *AI Website Modifier* and click it on any page (`Ctrl+Shift+E`).
@@ -99,10 +106,25 @@ cd dashboard && npm run build                  # production build
 
 ## AI setup
 
+### Online or on-device?
+
+Chat/Modify + Auto-Heal can send page screenshots and content online when a
+cloud model is picked — as do Auto Browse observations and AI ad-detection
+tiles. Auto-Heal, AI ad detection, and Auto Browse each have their own model
+picker in Settings (Chat/default, API provider, or on-device). The chat bar
+says **Online model…** or **On-device model: nothing leaves this browser** at
+point of use.
+
+### Appearance
+
+Light mode is the default; switch to dark or system in
+Settings → Appearance.
+
 ### Bring your own key (any provider)
 
-1. Open the popup → **Settings** → **AI Model**.
-2. Toggle on any provider, paste its key, done. Type any model name to
+1. Open the panel → **Settings** → **AI Model**.
+2. The providers list sits collapsed behind **Show all providers** — open it,
+   toggle on any provider, paste its key, done. Type any model name to
    search a built-in database of dozens of models and pick it — or add
    **unlimited custom endpoints** (custom OpenAI-compatible, Azure, Ollama,
    LM Studio), each with its own keys, and reorder them by priority.
@@ -116,9 +138,12 @@ cd dashboard && npm run build                  # production build
 Type to search **Settings → AI Model → Local model**: 21 models from
 135M to 9B covering ~300 MB to ~5.5 GB downloads (plus
 Chrome built-in Nano when available). The app recommends by your device's
-RAM tier and warns when a model needs more RAM than you have. Downloads
-show size, progress, and a Cancel button; a failed or cancelled download
+RAM tier and warns when a model needs more RAM than you have. Each entry has
+a **Download** button showing size and progress, plus a Cancel button; a
+failed or cancelled download
 leaves nothing behind — weights re-download from the source on demand.
+Edge has no built-in Gemini Nano (Chrome-only), so Edge users download the
+free offline model or add a key.
 Tiny models (quality ≤ 2) go compact-first — a short prompt with a
 ranked 6-selector menu (body/html excluded unless the prompt targets the
 whole page) — capped at 256 tokens and browser-tuned sampling (0.2):

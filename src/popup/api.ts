@@ -669,12 +669,19 @@ export interface EngineProviderInfo {
 
 export type EngineMode = 'auto' | 'cloud' | 'local';
 
+export interface FeatureCloudInfo {
+  adVisionActive: boolean;
+  autoBrowseLabel: string;
+  autoBrowseCloud: boolean;
+}
+
 export interface EngineInfo {
   mode: EngineMode;
   localModelId: string;
   localBackend: string;
   providers: EngineProviderInfo[];
   localDownloaded: string[];
+  featureCloud?: FeatureCloudInfo;
 }
 
 export interface EnginePatch {

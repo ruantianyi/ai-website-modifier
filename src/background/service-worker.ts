@@ -41,6 +41,13 @@ import {
   type ProviderId,
 } from '../ai/providers.js';
 import { FixError, generateFix } from '../ai/router.js';
+import { runAdVision } from '../ai/adVision.js';
+import {
+  consentValid,
+  featureModelLabel,
+  featureUsesCloud,
+  resolveFeatureModel,
+} from '../shared/featureModels.js';
 import { BUILD_MARK } from '../buildMark.js';
 
 // E2E freshness signal: harnesses compare this against the staged bundle
@@ -330,12 +337,19 @@ export interface EngineProviderInfo {
   model: string;
 }
 
+export interface FeatureCloudInfo {
+  adVisionActive: boolean;
+  autoBrowseLabel: string;
+  autoBrowseCloud: boolean;
+}
+
 export interface EngineInfo {
   mode: AiMode;
   localModelId: string;
   localBackend: string;
   providers: EngineProviderInfo[];
   localDownloaded: string[];
+  featureCloud: FeatureCloudInfo;
 }
 
 /** Engine snapshot for the popup picker: settings + keyed providers only. */
@@ -367,12 +381,26 @@ async function getEngineInfo(): Promise<EngineInfo> {
     localDownloaded = [];
   }
   const local = getModelInfo(v1.aiModel.localModelId);
+  const autoBrowseResolved = resolveFeatureModel(v1, 'autoBrowse');
+  // Rule: cloud when the feature resolves to cloud mode, or to auto mode
+  // while at least one key provider is configured (auto can reach cloud).
+  const autoBrowseCloud =
+    autoBrowseResolved.mode === 'cloud' ||
+    (autoBrowseResolved.mode === 'auto' && providers.length > 0);
   return {
     mode: v1.aiModel.mode,
     localModelId: v1.aiModel.localModelId,
     localBackend: local?.backend ?? 'none',
     providers,
     localDownloaded,
+    featureCloud: {
+      adVisionActive:
+        v1.adBlocker.aiVision.enabled &&
+        featureUsesCloud(v1, 'adVision') &&
+        consentValid(v1.adBlocker.aiVision),
+      autoBrowseLabel: featureModelLabel(v1, 'autoBrowse'),
+      autoBrowseCloud,
+    },
   };
 }
 
@@ -955,6 +983,8 @@ async function healRegenerate(args: {
     (args.note?.trim() ? ` User note: ${args.note.trim()}.` : '') +
     ` Rewrite the CSS to achieve the same look on the CURRENT page (selectors verified via the snapshot).` +
     `\n\nORIGINAL CSS:\n${args.oldCss.slice(0, 8000)}`;
+  const healEngine = resolveFeatureModel(v1, 'heal');
+  const healPinned = (v1.featureModels?.heal ?? { kind: 'inherit' }).kind !== 'inherit';
   let fix;
   try {
     fix = await generateFix(
@@ -965,9 +995,16 @@ async function healRegenerate(args: {
         site: args.domain,
       },
       {
-        mode: fixModeFor(v1.aiModel.mode),
-        preferredOrder: preferredProviders(v1.aiModel.preferredOrder),
-        ...(resolveLocalModelId(v1) ? { localModelId: resolveLocalModelId(v1) as string } : {}),
+        mode: healPinned ? healEngine.mode : fixModeFor(v1.aiModel.mode),
+        preferredOrder:
+          healPinned && healEngine.mode === 'cloud' && healEngine.providerId
+            ? [healEngine.providerId as ProviderId]
+            : preferredProviders(v1.aiModel.preferredOrder),
+        ...(healPinned && healEngine.mode === 'local' && healEngine.localModelId
+          ? { localModelId: healEngine.localModelId }
+          : resolveLocalModelId(v1)
+            ? { localModelId: resolveLocalModelId(v1) as string }
+            : {}),
         cloudFallback: v1.aiModel.cloudFallback,
         temperature: v1.aiModel.temperature,
         maxTokens: v1.aiModel.maxTokens,
@@ -1296,11 +1333,28 @@ async function routeMessage(message: unknown, sender: MessageSender): Promise<un
       }
       const goal = String(msg.goal ?? '').trim();
       if (!goal) throw new Error('Describe the browsing goal first.');
+      const autoSettings = await loadSettings();
+      const autoEngine = resolveFeatureModel(autoSettings, 'autoBrowse');
+      if (autoEngine.mode === 'local') {
+        return {
+          started: false,
+          error:
+            'Auto Browse needs an API or local-server model. On-device models are not supported for browsing yet - pick an API provider for Auto Browse in Settings.',
+        };
+      }
       const runner = new AutoRunner({
         goal,
         ...(typeof msg.startUrl === 'string' && msg.startUrl.trim() ? { startUrl: msg.startUrl.trim() } : {}),
         ...(typeof msg.maxSteps === 'number' ? { maxSteps: msg.maxSteps } : {}),
         ...(typeof msg.closeOnDone === 'boolean' ? { closeOnDone: msg.closeOnDone } : {}),
+        ...(autoEngine.mode === 'cloud' && autoEngine.providerId
+          ? {
+              engine: {
+                providerId: autoEngine.providerId,
+                ...(autoEngine.model ? { model: autoEngine.model } : {}),
+              },
+            }
+          : {}),
       });
       // Fire and forget: the runner persists progress to state storage.
       void runner.run().catch(() => undefined);
@@ -1500,8 +1554,9 @@ async function runClutterFlow(tabId: number, url: string): Promise<void> {
   const storedCount = typeof hidden?.aiApplied === 'number' ? hidden.aiApplied : 0;
   // Detector pass: high-confidence finds are validated, persisted, and hidden.
   let detected = 0;
+  let scan: Array<{ selector?: unknown; confidence?: unknown }> | null = null;
   try {
-    const scan = (await contentCall(tabId, {
+    scan = (await contentCall(tabId, {
       type: 'AWM_CLUTTER_SCAN',
       minConfidence: 0.8,
       maxDetections: 40,
@@ -1531,7 +1586,164 @@ async function runClutterFlow(tabId: number, url: string): Promise<void> {
   } catch {
     /* scan failed — heuristic rules still apply */
   }
-  const total = heuristicCount + storedCount + detected;
+  // Vision pass: screenshot + suspicious elements through the ad-vision
+  // model. Gated on the AI visual detection switch and cosmetic activity;
+  // cloud models need explicit screenshot consent (privacy gate).
+  let visionDetected = 0;
+  try {
+    const v1 = await loadSettings();
+    if (v1.adBlocker.aiVision.enabled && effective.cosmetic) {
+      const engine = resolveFeatureModel(v1, 'adVision');
+      const cloud = featureUsesCloud(v1, 'adVision');
+      if (!(cloud && !consentValid(v1.adBlocker.aiVision))) {
+        // Viewport-enriched candidates first; fall back to the scan path.
+        let candidates: Array<{
+          selector: string;
+          text?: string;
+          screenDistance?: number;
+          fixed?: boolean;
+          height?: number;
+        }> = [];
+        try {
+          const rich = (await contentCall(tabId, {
+            type: 'AWM_VISION_CANDIDATES',
+          })) as Array<{
+            selector?: unknown;
+            text?: unknown;
+            screenDistance?: unknown;
+            fixed?: unknown;
+            height?: unknown;
+          }> | null;
+          if (Array.isArray(rich)) {
+            candidates = rich
+              .filter((d) => typeof d.selector === 'string' && (d.selector as string).trim())
+              .map((d) => ({
+                selector: (d.selector as string).trim(),
+                ...(typeof d.text === 'string' && d.text ? { text: d.text.slice(0, 200) } : {}),
+                ...(typeof d.screenDistance === 'number' && Number.isFinite(d.screenDistance)
+                  ? { screenDistance: d.screenDistance }
+                  : {}),
+                ...(typeof d.fixed === 'boolean' ? { fixed: d.fixed } : {}),
+                ...(typeof d.height === 'number' && Number.isFinite(d.height)
+                  ? { height: d.height }
+                  : {}),
+              }));
+          }
+        } catch {
+          /* enriched pass failed — fall back to the scan path below */
+        }
+        if (candidates.length === 0) {
+          candidates = Array.isArray(scan)
+            ? scan
+                .filter((d) => typeof d.selector === 'string' && d.selector.trim())
+                .map((d) => ({ selector: (d.selector as string).trim() }))
+            : [];
+        }
+        if (candidates.length === 0) {
+          try {
+            const rescan = (await contentCall(tabId, {
+              type: 'AWM_CLUTTER_SCAN',
+              minConfidence: 0.5,
+              maxDetections: 40,
+            })) as Array<{ selector?: unknown }> | null;
+            if (Array.isArray(rescan)) {
+              candidates = rescan
+                .filter((d) => typeof d.selector === 'string' && (d.selector as string).trim())
+                .map((d) => ({ selector: (d.selector as string).trim() }));
+            }
+          } catch {
+            /* rescan failed — skip the vision pass */
+          }
+        }
+        if (candidates.length > 0) {
+          // Cloud: full-page tile sweep (active tab only); otherwise a single
+          // screenshot at the current offset. Local: no scroll, no images.
+          let screenshots: string[] = [];
+          if (engine.mode === 'cloud') {
+            const norm = (raw: unknown): string | null =>
+              typeof raw === 'string' && raw
+                ? raw.startsWith('data:image')
+                  ? raw
+                  : `data:image/jpeg;base64,${raw}`
+                : null;
+            try {
+              const tab = await tabsGet(tabId);
+              if (tab?.active === true) {
+                let originY = 0;
+                try {
+                  const metrics = (await contentCall(tabId, {
+                    type: 'AWM_VISION_SCROLL',
+                  })) as { y?: unknown; pageHeight?: unknown; viewport?: unknown } | null;
+                  const startY =
+                    typeof metrics?.y === 'number' && Number.isFinite(metrics.y)
+                      ? Math.max(0, metrics.y)
+                      : 0;
+                  const vh =
+                    typeof metrics?.viewport === 'number' && metrics.viewport > 0
+                      ? metrics.viewport
+                      : 800;
+                  const pageHeight =
+                    typeof metrics?.pageHeight === 'number' && metrics.pageHeight > 0
+                      ? metrics.pageHeight
+                      : startY + vh;
+                  originY = startY;
+                  const first = norm(await captureTabScreenshot(tab.windowId, 'jpeg', 40));
+                  if (first) screenshots.push(first);
+                  let offset = startY + vh;
+                  while (offset < pageHeight && screenshots.length < 6) {
+                    await contentCall(tabId, { type: 'AWM_VISION_SCROLL', offsetY: offset });
+                    await new Promise((resolve) => setTimeout(resolve, 150));
+                    const raw = norm(await captureTabScreenshot(tab.windowId, 'jpeg', 40));
+                    if (!raw) break;
+                    screenshots.push(raw);
+                    offset += vh;
+                  }
+                } finally {
+                  await contentCall(tabId, {
+                    type: 'AWM_VISION_SCROLL',
+                    offsetY: originY,
+                  }).catch(() => undefined);
+                }
+              } else {
+                const raw = await captureTabScreenshot(tab?.windowId, 'jpeg', 40);
+                const single = norm(raw);
+                if (single) screenshots = [single];
+              }
+            } catch {
+              /* screenshot failed — text-only pass below still runs */
+            }
+          }
+          const hits = await runAdVision({
+            ...(screenshots.length > 0 ? { screenshots } : {}),
+            candidates,
+            engine,
+            minConfidence: v1.adBlocker.aiVision.minConfidence,
+          });
+          if (hits.length > 0) {
+            const host = domainOf(url);
+            const selectors = validateAiSelectors(hits.map((h) => h.selector));
+            if (selectors.length > 0 && host) {
+              await mergeAiCosmeticRules(host, selectors);
+              for (const sel of selectors) {
+                try {
+                  const res = (await contentCall(tabId, {
+                    type: 'AWM_CLUTTER_HIDE',
+                    selector: sel,
+                  })) as { hidden?: unknown } | null;
+                  if (res?.hidden === true) visionDetected++;
+                } catch {
+                  /* keep hiding the rest */
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  } catch {
+    /* vision pass failed — detector + heuristic counts still apply */
+  }
+  const total = heuristicCount + storedCount + detected + visionDetected;
   if (total > 0) await bumpStats({ cosmeticHides: total });
 }
 

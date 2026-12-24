@@ -7,7 +7,7 @@
  * (e.g. after an extension reload) safe.
  */
 
-import { detectClutter } from '../adblock/detector.js';
+import { detectClutter, scoreVisionCandidates } from '../adblock/detector.js';
 import { browserDom, checkForBreakage } from '../safety/checker.js';
 import { isTabSuspended, suspendTab, unsuspendTab } from '../shared/suspendedTabs.js';
 import { cosmeticKeyFor } from '../storage/keys.js';
@@ -232,6 +232,47 @@ function main(): void {
       }
       case 'AWM_SAFETY_CHECK': {
         return checkForBreakage(window.location.href, browserDom());
+      }
+      case 'AWM_VISION_SCROLL': {
+        // Omitted offsetY = metrics-only read (no scroll); numeric offsetY scrolls.
+        const raw = message.offsetY;
+        if (typeof raw === 'number' && Number.isFinite(raw)) {
+          window.scrollTo(0, Math.max(0, raw));
+        }
+        return {
+          y: window.scrollY,
+          pageHeight: document.documentElement.scrollHeight,
+          viewport: window.innerHeight,
+        };
+      }
+      case 'AWM_VISION_CANDIDATES': {
+        const found = detectClutter(document, { minConfidence: 0.5, maxDetections: 60 });
+        const enriched = found.map((d) => {
+          let screenDistance: number | undefined;
+          let fixed: boolean | undefined;
+          let height: number | undefined;
+          try {
+            const el = document.querySelector(d.selector);
+            if (el) {
+              const rect = el.getBoundingClientRect();
+              const vh = window.innerHeight || 1;
+              screenDistance = rect.top / vh;
+              const pos = getComputedStyle(el).position;
+              fixed = pos === 'fixed' || pos === 'sticky';
+              height = rect.height;
+            }
+          } catch {
+            /* enrichment is best-effort — the candidate still counts */
+          }
+          return {
+            selector: d.selector,
+            ...(d.text ? { text: d.text } : {}),
+            ...(screenDistance !== undefined ? { screenDistance } : {}),
+            ...(fixed !== undefined ? { fixed } : {}),
+            ...(height !== undefined ? { height } : {}),
+          };
+        });
+        return scoreVisionCandidates(enriched);
       }
       case 'AWM_CLUTTER_HIDE': {
         if (typeof message.selector !== 'string') throw new Error('AWM_CLUTTER_HIDE requires { selector }.');
