@@ -268,28 +268,28 @@ export function AutoHealSection() {
         </ActionButton>
       </div>
       {diag && (
-        <pre className="whitespace-pre-wrap rounded-lg border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-300">
+        <pre className="whitespace-pre-wrap rounded-lg border border-zinc-300 bg-white p-3 font-mono text-xs leading-relaxed text-black">
           {diag}
         </pre>
       )}
-      <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-3">
+      <div className="rounded-lg border border-zinc-300 bg-white p-3">
         <div className="flex items-center justify-between">
-          <p className="text-sm font-medium text-zinc-200">Pending fixes (ask-first mode)</p>
+          <p className="text-sm font-medium text-black">Pending fixes (ask-first mode)</p>
           <ActionButton onClick={refreshProposals}>Refresh</ActionButton>
         </div>
         {proposals.length === 0 ? (
-          <p className="mt-1 text-xs text-zinc-300">
+          <p className="mt-1 text-xs text-black">
             No fixes waiting for approval. Broken styles appear here when “Ask first” is selected above.
           </p>
         ) : (
           <ul className="mt-2 space-y-2">
             {proposals.map((p) => (
-              <li key={p.id} className="rounded-md border border-zinc-800 bg-zinc-900 p-2">
-                <p className="text-xs font-semibold text-zinc-100">{p.domain}</p>
-                <p className="mt-0.5 truncate font-mono text-[11px] text-zinc-300" title={p.url}>
+              <li key={p.id} className="rounded-md border border-zinc-300 bg-zinc-100 p-2">
+                <p className="text-xs font-semibold text-black">{p.domain}</p>
+                <p className="mt-0.5 truncate font-mono text-[11px] text-black" title={p.url}>
                   {p.url}
                 </p>
-                <p className="mt-0.5 text-[11px] text-zinc-400">
+                <p className="mt-0.5 text-[11px] text-black">
                   {p.check.mismatchedSelectors.length} stale selector(s)
                   {p.note ? ` · “${p.note}”` : ''} ·{' '}
                   {new Date(p.createdAt).toLocaleString()}
@@ -310,7 +310,7 @@ export function AutoHealSection() {
             ))}
           </ul>
         )}
-        {proposalMsg && <p className="mt-2 text-xs text-zinc-300">{proposalMsg}</p>}
+        {proposalMsg && <p className="mt-2 text-xs text-black">{proposalMsg}</p>}
       </div>
       <StoreStatusLine status={status} />
     </Section>

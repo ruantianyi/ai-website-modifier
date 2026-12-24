@@ -55,7 +55,7 @@ export function ReportButton({ site, disabled, onReport }: ReportButtonProps) {
 
   if (sentMessage) {
     return (
-      <p className="text-xs text-emerald-300">
+      <p className="text-xs text-black">
         {sentMessage}
         <button type="button" onClick={() => setSentMessage(null)} className="ml-1 underline hover:text-emerald-200">
           Report another
@@ -71,7 +71,7 @@ export function ReportButton({ site, disabled, onReport }: ReportButtonProps) {
         disabled={disabled}
         onClick={() => setOpen(true)}
         title={site ? `Report that ${site} looks broken` : 'Open a website to report a problem'}
-        className="rounded-md px-1.5 py-1 text-xs font-medium text-zinc-300 hover:bg-zinc-800 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
+        className="rounded-md px-1.5 py-1 text-xs font-medium text-black hover:bg-zinc-200 hover:text-black disabled:cursor-not-allowed disabled:opacity-50"
       >
         Report broken
       </button>
@@ -79,8 +79,8 @@ export function ReportButton({ site, disabled, onReport }: ReportButtonProps) {
   }
 
   return (
-    <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-2">
-      <label htmlFor="awm-report" className="text-xs font-medium text-zinc-200">
+    <div className="rounded-lg border border-zinc-300 bg-white p-2">
+      <label htmlFor="awm-report" className="text-xs font-medium text-black">
         What looks broken{site ? ` on ${site}` : ''}?
       </label>
       <textarea
@@ -90,10 +90,10 @@ export function ReportButton({ site, disabled, onReport }: ReportButtonProps) {
         onChange={(event) => setDescription(event.target.value.slice(0, MAX_DESCRIPTION_LENGTH))}
         rows={2}
         placeholder="The checkout button disappeared after applying…"
-        className="mt-1 w-full rounded-md border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-amber-500 focus:outline-none"
+        className="mt-1 w-full rounded-md border border-zinc-400 bg-zinc-100 px-2 py-1.5 text-xs text-black placeholder:text-zinc-500 focus:border-amber-500 focus:outline-none"
       />
       {error && (
-        <p role="alert" className="mt-0.5 text-xs text-red-300">
+        <p role="alert" className="mt-0.5 text-xs text-black">
           {error}
         </p>
       )}
@@ -110,7 +110,7 @@ export function ReportButton({ site, disabled, onReport }: ReportButtonProps) {
           type="button"
           onClick={close}
           disabled={sending}
-          className="rounded-md bg-zinc-800 px-2 py-1 text-xs font-medium text-zinc-300 hover:bg-zinc-700 disabled:opacity-60"
+          className="rounded-md bg-zinc-200 px-2 py-1 text-xs font-medium text-black hover:bg-zinc-700 disabled:opacity-60"
         >
           Cancel
         </button>

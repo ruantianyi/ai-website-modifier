@@ -55,10 +55,10 @@ export function HistoryDropdown({ versions, disabled, restoringId, onRestore }: 
         aria-haspopup="listbox"
         aria-expanded={open}
         title={empty ? 'No saved versions for this site yet.' : 'Restore a previous version'}
-        className="flex w-full items-center justify-between rounded-lg bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+        className="flex w-full items-center justify-between rounded-lg bg-zinc-200 px-2.5 py-1.5 text-xs font-medium text-black hover:bg-zinc-700 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
       >
         <span>Version history ({versions.length})</span>
-        <span aria-hidden="true" className="text-[10px] text-zinc-300">
+        <span aria-hidden="true" className="text-[10px] text-black">
           {open ? '▲' : '▼'}
         </span>
       </button>
@@ -66,7 +66,7 @@ export function HistoryDropdown({ versions, disabled, restoringId, onRestore }: 
         <ul
           role="listbox"
           aria-label="Saved versions"
-          className="absolute z-10 mt-1 max-h-56 w-full overflow-y-auto rounded-lg border border-zinc-700 bg-zinc-900 p-1 shadow-xl"
+          className="absolute z-10 mt-1 max-h-56 w-full overflow-y-auto rounded-lg border border-zinc-400 bg-zinc-100 p-1 shadow-xl"
         >
           {versions.map((version) => {
             const restoring = restoringId === version.id;
@@ -81,19 +81,19 @@ export function HistoryDropdown({ versions, disabled, restoringId, onRestore }: 
                     setOpen(false);
                     onRestore(version);
                   }}
-                  className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left hover:bg-zinc-800 disabled:opacity-60"
+                  className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left hover:bg-zinc-200 disabled:opacity-60"
                 >
                   <span className="min-w-0">
-                    <span className="block truncate text-xs font-medium text-zinc-100">
+                    <span className="block truncate text-xs font-medium text-black">
                       {version.label}
                     </span>
-                    <span className="block truncate text-xs text-zinc-300">
+                    <span className="block truncate text-xs text-black">
                       {formatWhen(version.createdAt)} ·{' '}
                       {version.scope === 'page' ? 'Whole page' : 'Element'}
                       {version.selector ? ` · ${version.selector}` : ''}
                     </span>
                   </span>
-                  <span className="shrink-0 text-xs font-semibold text-violet-300">
+                  <span className="shrink-0 text-xs font-semibold text-black">
                     {restoring ? 'Restoring…' : 'Restore'}
                   </span>
                 </button>

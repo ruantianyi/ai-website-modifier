@@ -3,7 +3,7 @@
 @tailwind utilities;
 
 :root {
-  color-scheme: dark;
+  color-scheme: light;
   --awm-accent: #8b5cf6;
 }
 
@@ -13,8 +13,8 @@ body {
   min-width: 300px;
   margin: 0;
   padding: 0;
-  background-color: #09090b;
-  color: #f4f4f5;
+  background-color: #ffffff;
+  color: #000000;
   font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   font-size: 14px;
   line-height: 1.45;
@@ -48,7 +48,7 @@ button:disabled {
 }
 
 .awm-scroll::-webkit-scrollbar-thumb {
-  background: #3f3f46;
+  background: #a1a1aa;
   border-radius: 4px;
 }
 

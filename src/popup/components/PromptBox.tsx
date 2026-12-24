@@ -10,7 +10,7 @@ const MAX_PROMPT_LENGTH = 2000;
 export function PromptBox({ value, disabled, onChange, onSubmit }: PromptBoxProps) {
   return (
     <div>
-      <label htmlFor="awm-prompt" className="mb-1 block text-xs font-medium text-zinc-300">
+      <label htmlFor="awm-prompt" className="mb-1 block text-xs font-medium text-black">
         Describe the new look
       </label>
       <textarea
@@ -26,9 +26,9 @@ export function PromptBox({ value, disabled, onChange, onSubmit }: PromptBoxProp
         }}
         rows={3}
         placeholder="Dark glassy header, rounded cards, teal accents…"
-        className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-2 text-sm text-zinc-100 placeholder:text-zinc-400 focus:border-violet-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+        className="w-full rounded-lg border border-zinc-400 bg-zinc-100 px-2.5 py-2 text-sm text-black placeholder:text-zinc-500 focus:border-violet-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
       />
-      <div className="mt-0.5 flex items-center justify-between text-xs text-zinc-300">
+      <div className="mt-0.5 flex items-center justify-between text-xs text-black">
         <span>Ctrl+Enter to generate</span>
         <span aria-label={`${value.length} of ${MAX_PROMPT_LENGTH} characters`}>
           {value.length}/{MAX_PROMPT_LENGTH}

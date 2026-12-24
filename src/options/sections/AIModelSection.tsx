@@ -70,6 +70,7 @@ export function AIModelSection() {
   const [customKeys, setCustomKeys] = useState<Record<string, boolean>>({});
   const [newLabel, setNewLabel] = useState('');
   const [newUrl, setNewUrl] = useState('');
+  const [showAllProviders, setShowAllProviders] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -267,13 +268,23 @@ export function AIModelSection() {
         }
       />
 
-      <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-3">
-        <p className="text-sm font-medium text-zinc-200">Cloud providers (bring your own key)</p>
-        <p className="mt-0.5 text-xs text-zinc-300">
+      <div className="rounded-lg border border-zinc-300 bg-white p-3">
+        <p className="text-sm font-medium text-black">Cloud providers (bring your own key)</p>
+        <p className="mt-0.5 text-xs text-black">
           Toggle providers on or off and set their priority with ▲▼. Keys are stored only in this browser.
         </p>
         <div className="mt-3 space-y-3">
-          {PROVIDER_IDS.map((id) => {
+          {(() => {
+            const prominent = PROVIDER_IDS.filter(
+              (id) => s.preferredOrder.includes(id) || keyState[id],
+            );
+            const remaining = PROVIDER_IDS.filter((id) => !prominent.includes(id));
+            const collapsedVisible = [...prominent, ...remaining.slice(0, 4)];
+            const visible = showAllProviders ? PROVIDER_IDS : collapsedVisible;
+            const hiddenCount = PROVIDER_IDS.length - collapsedVisible.length;
+            return (
+              <>
+                {visible.map((id) => {
             const meta = PROVIDER_META[id];
             const enabled = s.preferredOrder.includes(id);
             const rank = s.preferredOrder.indexOf(id);
@@ -291,7 +302,7 @@ export function AIModelSection() {
                         aria-label={`Move ${meta.label} up`}
                         disabled={rank === 0}
                         onClick={() => moveProvider(id, -1)}
-                        className="rounded bg-zinc-800 px-1.5 text-[10px] leading-tight text-zinc-300 hover:bg-zinc-700 disabled:opacity-30"
+                        className="rounded bg-zinc-200 px-1.5 text-[10px] leading-tight text-black hover:bg-zinc-700 disabled:opacity-30"
                       >
                         ▲
                       </button>
@@ -300,23 +311,23 @@ export function AIModelSection() {
                         aria-label={`Move ${meta.label} down`}
                         disabled={rank === s.preferredOrder.length - 1}
                         onClick={() => moveProvider(id, 1)}
-                        className="rounded bg-zinc-800 px-1.5 text-[10px] leading-tight text-zinc-300 hover:bg-zinc-700 disabled:opacity-30"
+                        className="rounded bg-zinc-200 px-1.5 text-[10px] leading-tight text-black hover:bg-zinc-700 disabled:opacity-30"
                       >
                         ▼
                       </button>
                     </span>
                   )}
                   <div>
-                    <p className="text-sm font-medium text-zinc-200">
-                      {enabled && <span className="mr-1.5 font-mono text-xs text-zinc-300">#{rank + 1}</span>}
+                    <p className="text-sm font-medium text-black">
+                      {enabled && <span className="mr-1.5 font-mono text-xs text-black">#{rank + 1}</span>}
                       {meta.label}
                       {meta.local && (
-                        <span className="ml-1.5 rounded bg-emerald-600/25 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                        <span className="ml-1.5 rounded bg-emerald-600/25 px-1.5 py-0.5 text-[10px] font-semibold text-black">
                           local
                         </span>
                       )}
                     </p>
-                    <p className="font-mono text-[11px] text-zinc-300">{providerHint(id)}</p>
+                    <p className="font-mono text-[11px] text-black">{providerHint(id)}</p>
                   </div>
                 </div>
                 {needsKey ? (
@@ -343,19 +354,19 @@ export function AIModelSection() {
                         href={meta.keyUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="text-[11px] text-violet-300 hover:text-violet-200 hover:underline"
+                        className="text-[11px] text-black hover:text-black hover:underline"
                       >
                         Get a key
                       </a>
                     )}
                   </span>
                 ) : (
-                  <span className="text-xs text-zinc-300">Runs locally — no API key required.</span>
+                  <span className="text-xs text-black">Runs locally — no API key required.</span>
                 )}
               </div>
               {showModelBox && (
                 <div className="flex flex-wrap items-center gap-2 pl-1">
-                  <span className="text-xs text-zinc-300">Model:</span>
+                  <span className="text-xs text-black">Model:</span>
                   <ModelSearchBox
                     id={`ai-model-${id}`}
                     label={`${meta.label} model`}
@@ -371,7 +382,7 @@ export function AIModelSection() {
                       aria-label={`Reset ${meta.label} model to default`}
                       title="Reset to default model"
                       onClick={() => saveModelOverride(id, '')}
-                      className="rounded bg-zinc-800 px-1.5 py-0.5 text-[11px] text-zinc-300 hover:bg-zinc-700"
+                      className="rounded bg-zinc-200 px-1.5 py-0.5 text-[11px] text-black hover:bg-zinc-700"
                     >
                       ✕ default
                     </button>
@@ -379,14 +390,26 @@ export function AIModelSection() {
                 </div>
               )}
               </div>
+                );
+                })}
+                {hiddenCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllProviders((v) => !v)}
+                    className="w-full rounded-lg border border-zinc-400 bg-zinc-100 px-3 py-2 text-sm text-black"
+                  >
+                    {showAllProviders ? 'Show fewer providers' : `Show all providers (${hiddenCount} more)`}
+                  </button>
+                )}
+              </>
             );
-          })}
+          })()}
         </div>
       </div>
 
-      <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-3">
-        <p className="text-sm font-medium text-zinc-200">Custom endpoints</p>
-        <p className="mt-0.5 text-xs text-zinc-300">Base URLs used when the matching provider above is enabled.</p>
+      <div className="rounded-lg border border-zinc-300 bg-white p-3">
+        <p className="text-sm font-medium text-black">Custom endpoints</p>
+        <p className="mt-0.5 text-xs text-black">Base URLs used when the matching provider above is enabled.</p>
         <div className="mt-3 space-y-3">
           <SettingRow
             label="Custom OpenAI-compatible base URL"
@@ -450,12 +473,12 @@ export function AIModelSection() {
             }
           />
           {ollamaTier && (
-            <p className="text-xs text-zinc-300">
+            <p className="text-xs text-black">
               {ollamaTier.note}. Pull size {ollamaTier.pullSize}.
             </p>
           )}
           {ollamaRamWarn && ollamaTier && (
-            <p className="text-xs font-medium text-amber-300">
+            <p className="text-xs font-medium text-black">
               This device reports {deviceGB} GB of RAM, below the ~{ollamaTier.minRamGB} GB {ollamaTier.id}{' '}
               needs — pick a smaller tag or expect failures.
             </p>
@@ -478,9 +501,9 @@ export function AIModelSection() {
         </div>
       </div>
 
-      <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-3">
-        <p className="text-sm font-medium text-zinc-200">My endpoints (as many as you want)</p>
-        <p className="mt-0.5 text-xs text-zinc-300">
+      <div className="rounded-lg border border-zinc-300 bg-white p-3">
+        <p className="text-sm font-medium text-black">My endpoints (as many as you want)</p>
+        <p className="mt-0.5 text-xs text-black">
           Add any number of OpenAI-compatible servers — each with its own URL, key, and model.
           Toggle them into the priority order above like any provider.
         </p>
@@ -490,7 +513,7 @@ export function AIModelSection() {
             const enabled = s.preferredOrder.includes(ref);
             const rank = s.preferredOrder.indexOf(ref);
             return (
-              <div key={e.id} className="flex flex-col gap-1.5 rounded-lg border border-zinc-800 p-2">
+              <div key={e.id} className="flex flex-col gap-1.5 rounded-lg border border-zinc-300 p-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Toggle label={`Enable ${e.label}`} checked={enabled} onChange={(on) => toggleProvider(ref, on)} />
@@ -501,7 +524,7 @@ export function AIModelSection() {
                           aria-label={`Move ${e.label} up`}
                           disabled={rank === 0}
                           onClick={() => moveProvider(ref, -1)}
-                          className="rounded bg-zinc-800 px-1.5 text-[10px] leading-tight text-zinc-300 hover:bg-zinc-700 disabled:opacity-30"
+                          className="rounded bg-zinc-200 px-1.5 text-[10px] leading-tight text-black hover:bg-zinc-700 disabled:opacity-30"
                         >
                           ▲
                         </button>
@@ -510,18 +533,18 @@ export function AIModelSection() {
                           aria-label={`Move ${e.label} down`}
                           disabled={rank === s.preferredOrder.length - 1}
                           onClick={() => moveProvider(ref, 1)}
-                          className="rounded bg-zinc-800 px-1.5 text-[10px] leading-tight text-zinc-300 hover:bg-zinc-700 disabled:opacity-30"
+                          className="rounded bg-zinc-200 px-1.5 text-[10px] leading-tight text-black hover:bg-zinc-700 disabled:opacity-30"
                         >
                           ▼
                         </button>
                       </span>
                     )}
                     <div>
-                      <p className="text-sm font-medium text-zinc-200">
-                        {enabled && <span className="mr-1.5 font-mono text-xs text-zinc-300">#{rank + 1}</span>}
+                      <p className="text-sm font-medium text-black">
+                        {enabled && <span className="mr-1.5 font-mono text-xs text-black">#{rank + 1}</span>}
                         {e.label}
                       </p>
-                      <p className="font-mono text-[11px] text-zinc-300">{e.baseUrl}</p>
+                      <p className="font-mono text-[11px] text-black">{e.baseUrl}</p>
                     </div>
                   </div>
                   <button
@@ -530,7 +553,7 @@ export function AIModelSection() {
                     onClick={() => {
                       if (window.confirm(`Delete endpoint "${e.label}"?`)) deleteCustomEndpoint(e.id);
                     }}
-                    className="rounded bg-zinc-800 px-2 py-1 text-xs font-semibold text-red-300 hover:bg-zinc-700"
+                    className="rounded bg-zinc-200 px-2 py-1 text-xs font-semibold text-black hover:bg-zinc-700"
                   >
                     Delete
                   </button>
@@ -553,7 +576,7 @@ export function AIModelSection() {
                   />
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs text-zinc-300">Model:</span>
+                  <span className="text-xs text-black">Model:</span>
                   <ModelSearchBox
                     id={`ai-ep-model-${e.id}`}
                     label={`${e.label} model`}
@@ -583,7 +606,7 @@ export function AIModelSection() {
               </div>
             );
           })}
-          <div className="flex flex-wrap items-end gap-2 rounded-lg border border-dashed border-zinc-700 p-2">
+          <div className="flex flex-wrap items-end gap-2 rounded-lg border border-dashed border-zinc-400 p-2">
             <TextField
               id="ai-ep-new-label"
               label="New endpoint name"
@@ -605,7 +628,7 @@ export function AIModelSection() {
               disabled={!newUrlValid}
               title={newUrl.trim() && !newUrlValid ? 'Enter an http(s) URL' : 'Add this endpoint'}
               onClick={addCustomEndpoint}
-              className="rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-500 disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-300"
+              className="rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-500 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-500"
             >
               + Add endpoint
             </button>
@@ -613,10 +636,10 @@ export function AIModelSection() {
         </div>
       </div>
 
-      <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-3">
-        <p className="text-sm font-medium text-zinc-200">Local model</p>
-        <p className="mt-0.5 text-xs text-zinc-300">
-          Detected RAM tier: <span className="font-semibold text-zinc-300">{RAM_TIER_LABELS[tier]}</span>
+      <div className="rounded-lg border border-zinc-300 bg-white p-3">
+        <p className="text-sm font-medium text-black">Local model</p>
+        <p className="mt-0.5 text-xs text-black">
+          Detected RAM tier: <span className="font-semibold text-black">{RAM_TIER_LABELS[tier]}</span>
           {deviceGB !== null ? ` (device reports ${deviceGB} GB)` : ' (device memory unknown)'}. Larger models need
           more RAM but restyle better.
         </p>
@@ -636,17 +659,19 @@ export function AIModelSection() {
             modelId={s.localModelId}
             backend={localInfo.backend}
             sizeMB={localInfo.sizeMB}
+            nanoStatus={nanoStatus}
+            onUseDownloadable={() => save({ localModelId: 'Xenova/Llama-3.2-1B-Instruct', mode: 'local' })}
           />
         )}
-        {localInfo?.note && <p className="mt-1.5 text-xs text-zinc-300">{localInfo.note}</p>}
+        {localInfo?.note && <p className="mt-1.5 text-xs text-black">{localInfo.note}</p>}
         {tierWarn && localInfo && (
-          <p className="mt-1.5 text-xs font-medium text-amber-300">
+          <p className="mt-1.5 text-xs font-medium text-black">
             Needs {RAM_TIER_LABELS[localInfo.minTier]} but this device is tier {RAM_TIER_LABELS[tier]} — expect failures
             or very slow loads.
           </p>
         )}
         {deviceWarn && (
-          <p className="mt-1.5 text-xs font-medium text-amber-300">
+          <p className="mt-1.5 text-xs font-medium text-black">
             This device reports {deviceGB} GB of RAM, below the ~{requiredGB} GB this model needs.
           </p>
         )}

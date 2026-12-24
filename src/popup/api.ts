@@ -20,6 +20,9 @@
  *   AWM_SHARED_TOP      {site, limit} -> SharedDesign[] | {designs}
  *   AWM_SHARED_APPLY    {site, tabId, designId} -> void
  *   AWM_AUTH_STATUS     {} -> {signedIn, email?}
+ *   AWM_ENGINE_INFO     {} -> EngineInfo {mode, localModelId, localBackend, providers, localDownloaded}
+ *   AWM_ENGINE_SET      {mode?, providerId?, localModelId?} -> EngineInfo
+ *   AWM_AUTO_START      {goal, startUrl, maxSteps, closeOnDone} -> void
  *   AWM_REPORT          {site, url, description} -> HealOutcome {status, ...}
  * Responses may use the {ok:true,data} / {ok:false,error,code} envelope
  * or return the payload raw; both are accepted.
@@ -653,6 +656,68 @@ export async function applySharedDesign(
 /* ------------------------------------------------------------------ */
 /* Auth + reports + navigation                                          */
 /* ------------------------------------------------------------------ */
+
+/* ------------------------------------------------------------------ */
+/* Engine info (model picker)                                             */
+/* ------------------------------------------------------------------ */
+
+export interface EngineProviderInfo {
+  id: string;
+  label: string;
+  model: string;
+}
+
+export type EngineMode = 'auto' | 'cloud' | 'local';
+
+export interface EngineInfo {
+  mode: EngineMode;
+  localModelId: string;
+  localBackend: string;
+  providers: EngineProviderInfo[];
+  localDownloaded: string[];
+}
+
+export interface EnginePatch {
+  mode?: EngineMode;
+  providerId?: string;
+  localModelId?: string;
+}
+
+function isEngineInfo(value: unknown): value is EngineInfo {
+  if (typeof value !== 'object' || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return (
+    (v.mode === 'auto' || v.mode === 'cloud' || v.mode === 'local') &&
+    typeof v.localModelId === 'string' &&
+    typeof v.localBackend === 'string' &&
+    Array.isArray(v.providers) &&
+    Array.isArray(v.localDownloaded)
+  );
+}
+
+/** Engine snapshot for the model picker (never contains API key values). */
+export async function getEngineInfo(): Promise<EngineInfo> {
+  const data = await runtimeCall<unknown>('AWM_ENGINE_INFO', {}, 10000);
+  if (!isEngineInfo(data)) throw new ApiError('BAD_RESPONSE', 'Engine info unavailable.');
+  return data;
+}
+
+/** Apply an engine patch; resolves with the updated snapshot. */
+export async function setEngine(patch: EnginePatch): Promise<EngineInfo> {
+  const data = await runtimeCall<unknown>('AWM_ENGINE_SET', { ...patch }, 15000);
+  if (!isEngineInfo(data)) throw new ApiError('BAD_RESPONSE', 'Engine update failed.');
+  return data;
+}
+
+/** Start Auto Browse in its own tab group from the popup chat bar. */
+export async function startAutoBrowse(input: { goal: string; startUrl: string }): Promise<void> {
+  await runtimeCall('AWM_AUTO_START', {
+    goal: input.goal,
+    startUrl: input.startUrl,
+    maxSteps: 40,
+    closeOnDone: false,
+  }, 15000);
+}
 
 export async function getAuthStatus(): Promise<AuthStatus> {
   const data = await runtimeCall<{ signedIn?: unknown; email?: unknown }>(

@@ -31,8 +31,11 @@ import {
   recommendModels,
 } from '../ai/localModels.js';
 import {
+  DEFAULT_MODELS,
   PROVIDER_IDS,
   PROVIDER_LABELS,
+  getApiKey,
+  getProviderModelOverride,
   setOllamaModel,
   setProviderBaseUrl,
   type ProviderId,
@@ -308,6 +311,98 @@ function resolveLocalModelId(v1: ReStyleSettings): string | undefined {
     return fallback?.id;
   }
   return getModelInfo(current) ? current : undefined;
+}
+
+/* ------------------------------------------------------------------ */
+/* Engine info (popup model picker)                                      */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Canonical local-model download cache key (owned by src/options/storage.ts
+ * as DOWNLOADS_KEY = 'restyle:models:downloads'; repeated here literally so
+ * the worker never imports the React-bound options module).
+ */
+const DOWNLOADS_KEY = 'restyle:models:downloads';
+
+export interface EngineProviderInfo {
+  id: string;
+  label: string;
+  model: string;
+}
+
+export interface EngineInfo {
+  mode: AiMode;
+  localModelId: string;
+  localBackend: string;
+  providers: EngineProviderInfo[];
+  localDownloaded: string[];
+}
+
+/** Engine snapshot for the popup picker: settings + keyed providers only. */
+async function getEngineInfo(): Promise<EngineInfo> {
+  const v1 = await loadSettings();
+  const providers: EngineProviderInfo[] = [];
+  for (const id of PROVIDER_IDS) {
+    let key: string | undefined;
+    try {
+      key = await getApiKey(id);
+    } catch {
+      key = undefined;
+    }
+    if (!key) continue;
+    const label = (PROVIDER_LABELS as Record<string, string>)[id] ?? id;
+    let override: string | undefined;
+    try {
+      override = await getProviderModelOverride(id);
+    } catch {
+      override = undefined;
+    }
+    providers.push({ id, label, model: override || DEFAULT_MODELS[id] });
+  }
+  let localDownloaded: string[] = [];
+  try {
+    const cache = await store.get<Record<string, unknown>>(DOWNLOADS_KEY, {});
+    if (cache && typeof cache === 'object') localDownloaded = Object.keys(cache);
+  } catch {
+    localDownloaded = [];
+  }
+  const local = getModelInfo(v1.aiModel.localModelId);
+  return {
+    mode: v1.aiModel.mode,
+    localModelId: v1.aiModel.localModelId,
+    localBackend: local?.backend ?? 'none',
+    providers,
+    localDownloaded,
+  };
+}
+
+/**
+ * Apply a popup engine patch through the same v1 settings blob the options
+ * page uses (loadSettings/saveSettings), then report the updated snapshot.
+ */
+async function setEngine(patch: {
+  mode?: unknown;
+  providerId?: unknown;
+  localModelId?: unknown;
+}): Promise<EngineInfo> {
+  const v1 = await loadSettings();
+  const next: ReStyleSettings = { ...v1, aiModel: { ...v1.aiModel } };
+  if (patch.mode === 'auto' || patch.mode === 'cloud' || patch.mode === 'local') {
+    next.aiModel.mode = patch.mode;
+  }
+  if (typeof patch.localModelId === 'string' && patch.localModelId.trim()) {
+    next.aiModel.localModelId = patch.localModelId.trim();
+  }
+  if (typeof patch.providerId === 'string' && patch.providerId.trim()) {
+    const pid = patch.providerId.trim();
+    if (PROVIDER_IDS.includes(pid as ProviderId) || pid.startsWith('custom:')) {
+      next.aiModel.preferredOrder = [pid, ...next.aiModel.preferredOrder.filter((p) => p !== pid)];
+      if (patch.mode === undefined) next.aiModel.mode = 'cloud';
+    }
+  }
+  await saveSettings(next);
+  await syncProviderEndpoints(next);
+  return getEngineInfo();
 }
 
 function sourceLabel(source: AiProviderId, model: string): string {
@@ -1152,6 +1247,14 @@ async function routeMessage(message: unknown, sender: MessageSender): Promise<un
       return { applied: true };
     case 'AWM_AUTH_STATUS':
       return handleAuthStatus();
+    case 'AWM_ENGINE_INFO':
+      return getEngineInfo();
+    case 'AWM_ENGINE_SET':
+      return setEngine({
+        ...(typeof msg.mode === 'string' ? { mode: msg.mode } : {}),
+        ...(typeof msg.providerId === 'string' ? { providerId: msg.providerId } : {}),
+        ...(typeof msg.localModelId === 'string' ? { localModelId: msg.localModelId } : {}),
+      });
     case 'AWM_REPORT': {
       const outcome = await healFromReport({
         url: String(msg.url ?? ''),
@@ -1572,12 +1675,98 @@ async function migrateLegacySiteStyles(): Promise<void> {
 }
 
 /* ------------------------------------------------------------------ */
+/* Side panel (per-tab, Chrome only)                                     */
+/* ------------------------------------------------------------------ */
+
+const PANEL_TABS_KEY = 'awm_panel_tabs';
+
+/** Tab ids where the user opened the panel. chrome.storage.session-backed. */
+const panelTabs = new Set<number>();
+let panelTabsLoaded = false;
+
+async function loadPanelTabs(): Promise<Set<number>> {
+  if (panelTabsLoaded) return panelTabs;
+  panelTabsLoaded = true;
+  const { browserApi, chromeApi } = extNs();
+  const session = browserApi?.storage?.session ?? chromeApi?.storage?.session;
+  if (!session || typeof session.get !== 'function') return panelTabs;
+  try {
+    const raw = await session.get(PANEL_TABS_KEY);
+    const list = (raw as Record<string, unknown>)[PANEL_TABS_KEY];
+    if (Array.isArray(list)) {
+      for (const id of list) {
+        if (typeof id === 'number' && Number.isInteger(id) && id >= 0) panelTabs.add(id);
+      }
+    }
+  } catch {
+    /* session unreadable — in-memory set still applies */
+  }
+  return panelTabs;
+}
+
+async function persistPanelTabs(): Promise<void> {
+  const { browserApi, chromeApi } = extNs();
+  const session = browserApi?.storage?.session ?? chromeApi?.storage?.session;
+  if (!session) return;
+  try {
+    const list = [...panelTabs];
+    if (list.length === 0) {
+      if (typeof session.remove === 'function') await session.remove(PANEL_TABS_KEY);
+    } else if (typeof session.set === 'function') {
+      await session.set({ [PANEL_TABS_KEY]: list });
+    }
+  } catch {
+    /* best-effort */
+  }
+}
+
+/** Enable (user opened here) or disable the panel for one tab. Never opens. */
+async function applyPanelState(tabId: number): Promise<void> {
+  const { chromeApi } = extNs();
+  const sidePanel = chromeApi?.sidePanel;
+  if (!sidePanel) return;
+  try {
+    const ids = await loadPanelTabs();
+    if (ids.has(tabId)) {
+      if (typeof sidePanel.setOptions === 'function') {
+        await sidePanel.setOptions({ tabId, path: 'sidepanel.html', enabled: true });
+      }
+    } else if (typeof sidePanel.setOptions === 'function') {
+      await sidePanel.setOptions({ tabId, enabled: false });
+    }
+  } catch {
+    /* per-tab state is best-effort — never break other listeners */
+  }
+}
+
+/** User clicked the toolbar icon (or Ctrl+Shift+E): open the panel on this tab. */
+async function openPanelForTab(tabId: number): Promise<void> {
+  const { chromeApi } = extNs();
+  const sidePanel = chromeApi?.sidePanel;
+  if (!sidePanel || !Number.isInteger(tabId) || tabId < 0) return;
+  try {
+    if (typeof sidePanel.setOptions === 'function') {
+      await sidePanel.setOptions({ tabId, path: 'sidepanel.html', enabled: true });
+    }
+    if (typeof sidePanel.open === 'function') {
+      await sidePanel.open({ tabId });
+    }
+    const ids = await loadPanelTabs();
+    ids.add(tabId);
+    await persistPanelTabs();
+  } catch {
+    /* ignore */
+  }
+}
+
+/* ------------------------------------------------------------------ */
 /* Lifecycle                                                           */
 /* ------------------------------------------------------------------ */
 
 function init(): void {
   const { browserApi, chromeApi } = extNs();
   const runtime = browserApi?.runtime ?? chromeApi?.runtime;
+  const action = browserApi?.action ?? chromeApi?.action;
   const tabs = browserApi?.tabs ?? chromeApi?.tabs;
   const menus = browserApi?.contextMenus ?? chromeApi?.contextMenus;
   const notifications = browserApi?.notifications ?? chromeApi?.notifications;
@@ -1585,17 +1774,30 @@ function init(): void {
 
   setRegenerateHandler(healRegenerate);
 
-  // Side panel (Chrome): action clicks open the panel instead of a popup.
-  // Guarded — never throws on Firefox or unsupported Chromium builds.
+  // Side panel (Chrome/Edge): per-tab. The user opens the panel on a tab
+  // via the toolbar icon (or Ctrl+Shift+E); switching to another tab hides
+  // it, switching back restores it. openPanelOnActionClick stays false so
+  // action.onClicked fires and we can open the panel for that tab only.
+  // Guarded — never throws on Firefox (no sidePanel: keeps popup) or
+  // unsupported Chromium builds.
   try {
     const setBehavior = chromeApi?.sidePanel?.setPanelBehavior;
     if (typeof setBehavior === 'function') {
       void Promise.resolve(
-        setBehavior.call(chromeApi.sidePanel, { openPanelOnActionClick: true }),
+        setBehavior.call(chromeApi.sidePanel, { openPanelOnActionClick: false }),
       ).catch(() => undefined);
     }
   } catch {
     /* sidePanel API unavailable — popup/action default still applies */
+  }
+
+  try {
+    action?.onClicked?.addListener((tab: TabInfo) => {
+      if (tab?.id === undefined) return;
+      void openPanelForTab(tab.id).catch(() => undefined);
+    });
+  } catch {
+    /* ignore */
   }
 
   const startupSync = (): void => {
@@ -1653,6 +1855,9 @@ function init(): void {
   try {
     tabs?.onActivated?.addListener((info: { tabId: number }) => {
       void refreshBadge(info.tabId).catch(() => undefined);
+      // Per-tab panel: enable where the user opened it, disable elsewhere.
+      // Never opens — Chrome restores an open per-tab panel on its own.
+      void applyPanelState(info.tabId).catch(() => undefined);
     });
   } catch {
     /* ignore */
@@ -1664,6 +1869,12 @@ function init(): void {
         forgetTab(tabId);
         // Scrub suspension so a recycled tab id never boots suspended.
         void unsuspendTab(tabId).catch(() => undefined);
+        // Load first: the worker may have restarted with an empty in-memory set.
+        void loadPanelTabs()
+          .then((ids) => {
+            if (ids.delete(tabId)) return persistPanelTabs();
+          })
+          .catch(() => undefined);
       } catch {
         /* ignore */
       }

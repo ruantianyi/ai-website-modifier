@@ -29,12 +29,12 @@ type NavId = (typeof NAV)[number]['id'];
 
 function SaveBadge({ state }: { state: SaveState }) {
   const styles: Record<SaveState, string> = {
-    loading: 'bg-zinc-800 text-zinc-400',
-    clean: 'bg-zinc-800 text-zinc-400',
-    dirty: 'bg-amber-500/15 text-amber-300',
-    saving: 'bg-amber-500/15 text-amber-300',
-    saved: 'bg-emerald-500/15 text-emerald-300',
-    error: 'bg-red-500/15 text-red-300',
+    loading: 'bg-zinc-200 text-black',
+    clean: 'bg-zinc-200 text-black',
+    dirty: 'bg-amber-500/15 text-black',
+    saving: 'bg-amber-500/15 text-black',
+    saved: 'bg-emerald-500/15 text-black',
+    error: 'bg-red-500/15 text-black',
   };
   const labels: Record<SaveState, string> = {
     loading: 'Loading…',
@@ -69,15 +69,15 @@ export function Options() {
 
   if (!settings) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-zinc-950 text-zinc-400">
+      <div className="flex min-h-screen items-center justify-center bg-white text-black">
         {saveState === 'error' ? 'Could not load settings. Reload this page to retry.' : 'Loading settings…'}
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100">
-      <header className="sticky top-0 z-10 border-b border-zinc-800 bg-zinc-950/95 backdrop-blur">
+    <div className="min-h-screen bg-white text-black">
+      <header className="sticky top-0 z-10 border-b border-zinc-300 bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
           <div className="flex items-center gap-2.5">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500 to-fuchsia-600 text-sm font-black" aria-hidden="true">
@@ -85,13 +85,13 @@ export function Options() {
             </span>
             <div>
               <h1 className="text-base font-bold leading-tight">AI Website Modifier — Settings</h1>
-              <p className="text-[11px] leading-tight text-zinc-300">v{getExtensionVersion()}</p>
+              <p className="text-[11px] leading-tight text-black">v{getExtensionVersion()}</p>
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <span className="hidden text-[11px] text-zinc-300 sm:block">
+            <span className="hidden text-[11px] text-black sm:block">
               {shortcut ? (
-                <>Popup shortcut: <kbd className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-zinc-300">{shortcut}</kbd></>
+                <>Popup shortcut: <kbd className="rounded bg-zinc-200 px-1.5 py-0.5 font-mono text-black">{shortcut}</kbd></>
               ) : (
                 <>Set a popup shortcut at chrome://extensions/shortcuts</>
               )}
@@ -111,10 +111,10 @@ export function Options() {
               aria-current={active === n.id ? 'true' : undefined}
               className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
                 active === n.id
-                  ? 'bg-violet-600/20 text-violet-200'
+                  ? 'bg-violet-600/20 text-black'
                   : n.id === 'danger-zone'
-                    ? 'text-red-400/80 hover:bg-zinc-900 hover:text-red-300'
-                    : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100'
+                    ? 'text-red-400/80 hover:bg-zinc-100 hover:text-black'
+                    : 'text-black hover:bg-zinc-100 hover:text-black'
               }`}
             >
               <span aria-hidden="true">{n.icon}</span>
@@ -130,7 +130,7 @@ export function Options() {
             id="options-nav"
             value={active}
             onChange={(e) => setActive(e.target.value as NavId)}
-            className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100"
+            className="w-full rounded-lg border border-zinc-400 bg-zinc-100 px-3 py-2 text-sm text-black"
           >
             {NAV.map((n) => (
               <option key={n.id} value={n.id}>
@@ -154,7 +154,7 @@ export function Options() {
           <PerSiteSection settings={settings} update={update} />
           <BackupSection settings={settings} update={update} replace={replace} />
           <DangerZoneSection replace={replace} />
-          <footer className="pb-8 pt-2 text-center text-xs text-zinc-400">
+          <footer className="pb-8 pt-2 text-center text-xs text-black">
             AI Website Modifier — restyle any website with AI. Local-first: your data stays in this browser unless you
             sign in to share.
           </footer>

@@ -5,9 +5,9 @@ interface SafetyPanelProps {
 }
 
 const LEVEL_BADGE: Record<RiskLevel, string> = {
-  safe: 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/40',
-  caution: 'bg-amber-500/15 text-amber-300 ring-amber-500/40',
-  dangerous: 'bg-red-500/15 text-red-300 ring-red-500/40',
+  safe: 'bg-emerald-500/15 text-black ring-emerald-500/40',
+  caution: 'bg-amber-500/15 text-black ring-amber-500/40',
+  dangerous: 'bg-red-500/15 text-black ring-red-500/40',
 };
 
 const LEVEL_LABEL: Record<RiskLevel, string> = {
@@ -30,10 +30,10 @@ export function SafetyPanel({ result }: SafetyPanelProps) {
   return (
     <section
       aria-label="Safety check"
-      className="rounded-lg border border-zinc-800 bg-zinc-950 p-2.5"
+      className="rounded-lg border border-zinc-300 bg-white p-2.5"
     >
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-xs font-semibold uppercase tracking-wide text-zinc-400">
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-black">
           Safety check
         </h2>
         <span
@@ -42,33 +42,33 @@ export function SafetyPanel({ result }: SafetyPanelProps) {
           {LEVEL_LABEL[result.risk.level]}
         </span>
       </div>
-      <p className="mt-1 text-xs text-zinc-300">{result.risk.summary}</p>
+      <p className="mt-1 text-xs text-black">{result.risk.summary}</p>
       {result.blocked && (
-        <p className="mt-1 text-xs text-red-300">
+        <p className="mt-1 text-xs text-black">
           A generated script was blocked and will not run. The style itself is unaffected.
         </p>
       )}
       {result.risk.autofixApplied && (
-        <p className="mt-1 text-xs text-emerald-300">
+        <p className="mt-1 text-xs text-black">
           Risky declarations targeting logins, checkout, or media controls were removed
           automatically.
         </p>
       )}
       {clean ? (
-        <p className="mt-1 text-xs text-zinc-300">No issues found in this design.</p>
+        <p className="mt-1 text-xs text-black">No issues found in this design.</p>
       ) : (
         <ul className="mt-1.5 space-y-1">
           {cssWarnings.map((warning, index) => (
-            <li key={`css-${index}`} className="flex items-start gap-1.5 text-xs text-zinc-300">
+            <li key={`css-${index}`} className="flex items-start gap-1.5 text-xs text-black">
               <span
                 aria-hidden="true"
                 className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${SEVERITY_DOT[warning.severity]}`}
               />
               <span className="min-w-0">
                 {warning.reason}
-                {warning.rule && <span className="text-zinc-300"> · {warning.rule}</span>}
+                {warning.rule && <span className="text-black"> · {warning.rule}</span>}
                 {warning.evidence && (
-                  <code className="ml-1 break-all font-mono text-xs text-zinc-300">
+                  <code className="ml-1 break-all font-mono text-xs text-black">
                     {warning.evidence}
                   </code>
                 )}
@@ -76,7 +76,7 @@ export function SafetyPanel({ result }: SafetyPanelProps) {
             </li>
           ))}
           {riskWarnings.map((warning, index) => (
-            <li key={`risk-${index}`} className="flex items-start gap-1.5 text-xs text-zinc-300">
+            <li key={`risk-${index}`} className="flex items-start gap-1.5 text-xs text-black">
               <span aria-hidden="true" className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400" />
               <span>{warning}</span>
             </li>

@@ -166,7 +166,7 @@ export const DEFAULT_SETTINGS: ReStyleSettings = {
     includePageUrl: true,
   },
   appearance: {
-    theme: 'dark',
+    theme: 'light',
     accentColor: '#8b5cf6',
     density: 'comfortable',
     showPreviewBadge: true,

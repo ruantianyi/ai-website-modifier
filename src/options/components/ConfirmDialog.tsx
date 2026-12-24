@@ -23,11 +23,11 @@ export function ConfirmDialog({ title, body, confirmWord, confirmLabel, onConfir
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="alertdialog" aria-modal="true" aria-label={title}>
-      <div className="w-full max-w-md rounded-xl border border-red-500/40 bg-zinc-950 p-5 shadow-2xl">
-        <h3 className="text-base font-bold text-red-300">{title}</h3>
-        <p className="mt-1 text-sm text-zinc-400">{body}</p>
-        <p className="mt-3 text-xs text-zinc-300">
-          Type <code className="rounded bg-zinc-800 px-1 font-mono text-zinc-200">{confirmWord}</code> to confirm.
+      <div className="w-full max-w-md rounded-xl border border-red-500/40 bg-white p-5 shadow-2xl">
+        <h3 className="text-base font-bold text-black">{title}</h3>
+        <p className="mt-1 text-sm text-black">{body}</p>
+        <p className="mt-3 text-xs text-black">
+          Type <code className="rounded bg-zinc-200 px-1 font-mono text-black">{confirmWord}</code> to confirm.
         </p>
         <input
           // eslint-disable-next-line jsx-a11y/no-autofocus -- dialog UX: focus the confirm input on open
@@ -35,13 +35,13 @@ export function ConfirmDialog({ title, body, confirmWord, confirmLabel, onConfir
           value={typed}
           onChange={(e) => setTyped(e.target.value)}
           aria-label={`Type ${confirmWord} to confirm`}
-          className="mt-2 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-sm text-zinc-100 focus:border-red-500 focus:outline-none"
+          className="mt-2 w-full rounded-lg border border-zinc-400 bg-zinc-100 px-2.5 py-1.5 text-sm text-black focus:border-red-500 focus:outline-none"
         />
         <div className="mt-4 flex justify-end gap-2">
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-lg bg-zinc-800 px-3 py-1.5 text-sm font-semibold text-zinc-200 hover:bg-zinc-700"
+            className="rounded-lg bg-zinc-200 px-3 py-1.5 text-sm font-semibold text-black hover:bg-zinc-700"
           >
             Cancel
           </button>

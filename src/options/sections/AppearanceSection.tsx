@@ -109,8 +109,8 @@ export function AppearanceSection({ settings, update }: Props) {
         }
       />
 
-      <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-3">
-        <p className="text-sm font-medium text-zinc-200">Preview</p>
+      <div className="rounded-lg border border-zinc-300 bg-white p-3">
+        <p className="text-sm font-medium text-black">Preview</p>
         <div className="mt-2 flex items-center gap-2">
           <span
             className="rounded-lg px-3 py-1.5 text-sm font-semibold text-white"

@@ -125,13 +125,13 @@ export function ModelSearchBox(props: ModelSearchBoxProps) {
             setOpen(false);
           }
         }}
-        className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-violet-500 focus:outline-none"
+        className="w-full rounded-lg border border-zinc-400 bg-white px-2.5 py-1.5 font-mono text-xs text-black placeholder:text-zinc-500 focus:border-violet-500 focus:outline-none"
       />
       {open && matches.length > 0 && (
         <ul
           role="listbox"
           aria-label={`${props.label} suggestions`}
-          className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-lg border border-zinc-700 bg-zinc-900 py-1 shadow-xl"
+          className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-lg border border-zinc-400 bg-zinc-100 py-1 shadow-xl"
         >
           {matches.map((m, i) => (
             <li key={m.id}>
@@ -145,12 +145,12 @@ export function ModelSearchBox(props: ModelSearchBoxProps) {
                 }}
                 onMouseEnter={() => setHighlight(i)}
                 className={`flex w-full flex-col items-start gap-0.5 px-2.5 py-1.5 text-left ${
-                  i === safeHighlight ? 'bg-violet-600/30' : 'hover:bg-zinc-800'
+                  i === safeHighlight ? 'bg-violet-600/30' : 'hover:bg-zinc-200'
                 }`}
               >
-                <span className="font-mono text-xs text-zinc-100">{m.id}</span>
+                <span className="font-mono text-xs text-black">{m.id}</span>
                 {(m.label !== m.id || m.note) && (
-                  <span className="text-[11px] text-zinc-400">
+                  <span className="text-[11px] text-black">
                     {[m.label !== m.id ? m.label : null, m.note ?? null]
                       .filter(Boolean)
                       .join(' · ')}

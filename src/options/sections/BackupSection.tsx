@@ -155,10 +155,10 @@ export function BackupSection({ settings, update, replace }: Props) {
           }}
         />
       </div>
-      <p className="text-xs text-zinc-300">
+      <p className="text-xs text-black">
         {s.lastBackupAt ? `Last export: ${new Date(s.lastBackupAt).toLocaleString()}` : 'No backup exported yet.'}
       </p>
-      {notice && <p className="text-sm text-emerald-300">{notice}</p>}
+      {notice && <p className="text-sm text-black">{notice}</p>}
     </Section>
   );
 }

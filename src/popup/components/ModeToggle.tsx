@@ -10,12 +10,12 @@ export function ModeToggle({ mode, disabled, onChange }: ModeToggleProps) {
   const base =
     'rounded-md px-2 py-1.5 text-xs font-medium transition-colors focus:outline-none disabled:cursor-not-allowed disabled:opacity-50';
   const active = 'bg-violet-600 text-white shadow';
-  const inactive = 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100';
+  const inactive = 'text-black hover:bg-zinc-200 hover:text-black';
   return (
     <div
       role="group"
       aria-label="Restyle scope"
-      className="grid grid-cols-2 gap-1 rounded-lg bg-zinc-900 p-1 ring-1 ring-zinc-800"
+      className="grid grid-cols-2 gap-1 rounded-lg bg-zinc-100 p-1 ring-1 ring-zinc-800"
     >
       <button
         type="button"

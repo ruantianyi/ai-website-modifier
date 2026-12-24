@@ -731,7 +731,7 @@ export async function generateFix(
     }
     if (canTryCloud) offer.detail += ' Device appears offline — reconnect to use cloud.';
     throw new FixError(
-      `Local model failed (${failure}). ${describeOffer(offer)}`,
+      `No AI engine is ready yet. Download the free offline model (one-time, under 1 GB) or add an API key in Settings > AI Model. Details: ${failure}. ${describeOffer(offer)}`,
       'LOCAL_FAILED',
       offer,
     );

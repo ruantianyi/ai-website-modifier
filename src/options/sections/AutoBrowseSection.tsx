@@ -131,13 +131,13 @@ export function AutoBrowseSection() {
       description="An AI agent that browses in its own tab group with human-indistinguishable input — and zero automation metadata."
     >
       {supported === false && (
-        <p className="rounded-lg border border-amber-600/50 bg-amber-950/40 px-3 py-2 text-xs text-amber-300">
+        <p className="rounded-lg border border-amber-600/50 bg-amber-100 px-3 py-2 text-xs text-black">
           Auto Browse needs Chrome: this browser has no debugger API for trusted input, so the
           agent cannot drive it undetectably.
         </p>
       )}
-      <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-xs leading-relaxed text-zinc-400">
-        <p className="font-medium text-zinc-200">How it stays anonymous</p>
+      <div className="rounded-lg border border-zinc-300 bg-white p-3 text-xs leading-relaxed text-black">
+        <p className="font-medium text-black">How it stays anonymous</p>
         <ul className="mt-1 list-disc space-y-0.5 pl-4">
           <li>Real trusted OS-level mouse/keyboard events (debugger-driven) — never synthetic scripts.</li>
           <li>Human motion: curved paths, ≤5px cursor inaccuracy, ≤15px scroll inaccuracy, typing rhythm with corrected typos, hover dwells, think pauses.</li>
@@ -146,7 +146,7 @@ export function AutoBrowseSection() {
           <li>Always looks active: driven tabs report visible + focused to every page script (even while you work elsewhere) — your window never loses focus.</li>
           <li>Hard rails: never touches passwords, logins, payments, or captchas (it stops and reports instead).</li>
         </ul>
-        <p className="mt-2 font-medium text-amber-300">
+        <p className="mt-2 font-medium text-black">
           While a session runs, Chrome shows a debugging infobar (required, invisible to sites) —
           don’t fight the agent for the mouse. You CAN keep using other windows:
           agent tabs never steal focus — every site still sees them as the
@@ -223,27 +223,27 @@ export function AutoBrowseSection() {
           Close agent tabs
         </ActionButton>
       </div>
-      {msg && <p className="text-xs text-zinc-300">{msg}</p>}
+      {msg && <p className="text-xs text-black">{msg}</p>}
 
-      <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-3">
-        <p className="text-sm font-medium text-zinc-200">
+      <div className="rounded-lg border border-zinc-300 bg-white p-3">
+        <p className="text-sm font-medium text-black">
           Session: {state ? state.status : '…'}
           {state && state.steps > 0 ? ` · step ${state.steps}` : ''}
         </p>
         {state?.currentUrl && (
-          <p className="mt-0.5 truncate font-mono text-[11px] text-zinc-300" title={state.currentUrl}>
+          <p className="mt-0.5 truncate font-mono text-[11px] text-black" title={state.currentUrl}>
             {state.currentUrl}
           </p>
         )}
         {state?.error && <p className="mt-1 text-xs text-red-400">{state.error}</p>}
         {state && state.log.length > 0 ? (
-          <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto font-mono text-[11px] leading-snug text-zinc-400">
+          <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto font-mono text-[11px] leading-snug text-black">
             {state.log
               .slice(-30)
               .reverse()
               .map((e, i) => (
                 <li key={`${e.at}-${i}`}>
-                  <span className="text-zinc-400">
+                  <span className="text-black">
                     {new Date(e.at).toLocaleTimeString()} [{e.kind}]
                   </span>{' '}
                   {e.text}
@@ -251,7 +251,7 @@ export function AutoBrowseSection() {
               ))}
           </ul>
         ) : (
-          <p className="mt-1 text-xs text-zinc-300">No session activity yet.</p>
+          <p className="mt-1 text-xs text-black">No session activity yet.</p>
         )}
       </div>
     </Section>

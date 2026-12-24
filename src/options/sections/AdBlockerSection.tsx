@@ -142,7 +142,7 @@ export function AdBlockerSection() {
       description="Block ads, trackers, and clutter while restyles are active."
     >
       <div>
-        <p id="ab-mode-label" className="text-sm font-medium text-zinc-200">
+        <p id="ab-mode-label" className="text-sm font-medium text-black">
           Blocking mode
         </p>
         <div className="mt-2" aria-labelledby="ab-mode-label">
@@ -171,31 +171,31 @@ export function AdBlockerSection() {
         }
       />
 
-      <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-3">
-        <p className="text-sm font-medium text-zinc-200">Blocked so far</p>
+      <div className="rounded-lg border border-zinc-300 bg-white p-3">
+        <p className="text-sm font-medium text-black">Blocked so far</p>
         {stats ? (
           <dl className="mt-2 grid grid-cols-3 gap-2 text-center">
-            <div className="rounded-md bg-zinc-900 p-2">
-              <dt className="text-[11px] text-zinc-300">Requests</dt>
-              <dd className="font-mono text-lg font-bold text-emerald-300">{stats.blockedRequests}</dd>
+            <div className="rounded-md bg-zinc-100 p-2">
+              <dt className="text-[11px] text-black">Requests</dt>
+              <dd className="font-mono text-lg font-bold text-black">{stats.blockedRequests}</dd>
             </div>
-            <div className="rounded-md bg-zinc-900 p-2">
-              <dt className="text-[11px] text-zinc-300">Trackers</dt>
-              <dd className="font-mono text-lg font-bold text-emerald-300">{stats.blockedTrackers}</dd>
+            <div className="rounded-md bg-zinc-100 p-2">
+              <dt className="text-[11px] text-black">Trackers</dt>
+              <dd className="font-mono text-lg font-bold text-black">{stats.blockedTrackers}</dd>
             </div>
-            <div className="rounded-md bg-zinc-900 p-2">
-              <dt className="text-[11px] text-zinc-300">Cosmetic</dt>
-              <dd className="font-mono text-lg font-bold text-emerald-300">{stats.cosmeticHides}</dd>
+            <div className="rounded-md bg-zinc-100 p-2">
+              <dt className="text-[11px] text-black">Cosmetic</dt>
+              <dd className="font-mono text-lg font-bold text-black">{stats.cosmeticHides}</dd>
             </div>
           </dl>
         ) : (
-          <p className="mt-1 text-xs text-zinc-300">Loading statistics…</p>
+          <p className="mt-1 text-xs text-black">Loading statistics…</p>
         )}
       </div>
 
       <div>
-        <p className="text-sm font-medium text-zinc-200">Allowlist</p>
-        <p className="mt-0.5 text-xs text-zinc-300">
+        <p className="text-sm font-medium text-black">Allowlist</p>
+        <p className="mt-0.5 text-xs text-black">
           These sites are never filtered — no request blocking, no clutter hiding. Support creators you love.
         </p>
         <div className="mt-2 flex items-center gap-2">
@@ -208,14 +208,14 @@ export function AdBlockerSection() {
             {settings.allowlist.map((host: string) => (
               <li
                 key={host}
-                className="flex items-center gap-1 rounded-full bg-zinc-800 py-0.5 pl-2.5 pr-1 font-mono text-xs text-zinc-200"
+                className="flex items-center gap-1 rounded-full bg-zinc-200 py-0.5 pl-2.5 pr-1 font-mono text-xs text-black"
               >
                 {host}
                 <button
                   type="button"
                   aria-label={`Remove ${host} from allowlist`}
                   onClick={() => save({ allowlist: settings.allowlist.filter((h: string) => h !== host) })}
-                  className="rounded-full px-1.5 text-zinc-300 hover:bg-zinc-700 hover:text-white"
+                  className="rounded-full px-1.5 text-black hover:bg-zinc-700 hover:text-white"
                 >
                   ✕
                 </button>
@@ -223,13 +223,13 @@ export function AdBlockerSection() {
             ))}
           </ul>
         ) : (
-          <p className="mt-2 text-xs text-zinc-300">Allowlist is empty — every site is filtered.</p>
+          <p className="mt-2 text-xs text-black">Allowlist is empty — every site is filtered.</p>
         )}
       </div>
 
-      <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-3">
-        <p className="text-sm font-medium text-zinc-200">Test a URL</p>
-        <p className="mt-0.5 text-xs text-zinc-300">
+      <div className="rounded-lg border border-zinc-300 bg-white p-3">
+        <p className="text-sm font-medium text-black">Test a URL</p>
+        <p className="mt-0.5 text-xs text-black">
           Preview what the current mode, allowlist and protected-page rules do to a page.
         </p>
         <div className="mt-2 flex items-center gap-2">
@@ -239,7 +239,7 @@ export function AdBlockerSection() {
           </ActionButton>
         </div>
         {probe && (
-          <p className="mt-2 font-mono text-xs text-zinc-300">
+          <p className="mt-2 font-mono text-xs text-black">
             network blocking: {probe.network ? 'ON' : 'off'} · AI clutter:{' '}
             {probe.cosmetic ? 'ON' : 'off'} · reason: {probe.reason}
           </p>

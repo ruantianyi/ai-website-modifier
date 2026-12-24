@@ -14,6 +14,8 @@ interface Props {
   modelId: string;
   backend: string;
   sizeMB: number;
+  nanoStatus?: string;
+  onUseDownloadable?: () => void;
 }
 
 /**
@@ -22,7 +24,7 @@ interface Props {
  * abort API, so Cancel only stops the panel UI: the browser may still finish
  * caching in the background, and the success receipt is recorded anyway.
  */
-export function LocalModelDownload({ modelId, backend, sizeMB }: Props) {
+export function LocalModelDownload({ modelId, backend, sizeMB, nanoStatus, onUseDownloadable }: Props) {
   const [state, setState] = useState<DlState>('idle');
   const [progress, setProgress] = useState<DownloadProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -56,8 +58,28 @@ export function LocalModelDownload({ modelId, backend, sizeMB }: Props) {
   }, [modelId]);
 
   if (backend === 'chrome-nano') {
+    const nanoUnavailable =
+      nanoStatus !== undefined &&
+      (nanoStatus.includes('none') || nanoStatus.includes('Not available'));
+    if (nanoUnavailable) {
+      return (
+        <div className="mt-2">
+          <p className="text-xs text-black">
+            This browser does not include Gemini Nano (that is Chrome-only). A free downloaded model
+            works offline instead.
+          </p>
+          <button
+            type="button"
+            onClick={onUseDownloadable}
+            className="mt-1.5 rounded-lg bg-violet-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-violet-500"
+          >
+            Use a free downloadable model instead
+          </button>
+        </div>
+      );
+    }
     return (
-      <p className="mt-2 text-xs text-zinc-300">No download needed - built into Chrome.</p>
+      <p className="mt-2 text-xs text-black">No download needed - built into Chrome.</p>
     );
   }
 
@@ -106,13 +128,13 @@ export function LocalModelDownload({ modelId, backend, sizeMB }: Props) {
 
   return (
     <div className="mt-2">
-      <p className="text-xs text-zinc-300">Download size: {formatSizeMB(sizeMB)}</p>
+      <p className="text-xs text-black">Download size: {formatSizeMB(sizeMB)}</p>
       <div className="mt-1.5 flex gap-1.5">
         <button
           type="button"
           onClick={start}
           disabled={state === 'downloading' || state === 'done'}
-          className="flex-1 rounded-lg bg-violet-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-violet-500 disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-400"
+          className="flex-1 rounded-lg bg-violet-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-violet-500 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-500"
         >
           {label}
         </button>
@@ -120,7 +142,7 @@ export function LocalModelDownload({ modelId, backend, sizeMB }: Props) {
           <button
             type="button"
             onClick={cancel}
-            className="rounded-lg border border-zinc-700 px-3 py-1.5 text-sm font-medium text-zinc-200 hover:bg-zinc-800"
+            className="rounded-lg border border-zinc-400 px-3 py-1.5 text-sm font-medium text-black hover:bg-zinc-200"
           >
             Cancel
           </button>
@@ -129,7 +151,7 @@ export function LocalModelDownload({ modelId, backend, sizeMB }: Props) {
       {state === 'downloading' && progress && (
         <div className="mt-1.5">
           <div
-            className="h-1.5 overflow-hidden rounded-full bg-zinc-800"
+            className="h-1.5 overflow-hidden rounded-full bg-zinc-200"
             role="progressbar"
             aria-valuemin={0}
             aria-valuemax={100}
@@ -140,7 +162,7 @@ export function LocalModelDownload({ modelId, backend, sizeMB }: Props) {
               style={{ width: `${Math.max(0, Math.min(100, progress.percent))}%` }}
             />
           </div>
-          <p className="mt-1 text-xs text-zinc-300">
+          <p className="mt-1 text-xs text-black">
             {progress.totalBytes > 0
               ? `${formatBytes(progress.loadedBytes)} of ${formatBytes(progress.totalBytes)} · `
               : ''}
@@ -149,13 +171,13 @@ export function LocalModelDownload({ modelId, backend, sizeMB }: Props) {
         </div>
       )}
       {state === 'cancelled' && (
-        <p className="mt-1.5 text-xs text-zinc-300">
+        <p className="mt-1.5 text-xs text-black">
           Download cancelled in this panel - the browser may still finish caching it in the
           background.
         </p>
       )}
       {state === 'error' && error && (
-        <p className="mt-1.5 text-xs text-red-300">{error}</p>
+        <p className="mt-1.5 text-xs text-black">{error}</p>
       )}
     </div>
   );

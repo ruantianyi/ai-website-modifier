@@ -266,15 +266,15 @@ export function SharingSection({ settings, update }: Props) {
         }
       />
 
-      <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-3">
-        <p className="text-sm font-medium text-zinc-200">Styles to share</p>
+      <div className="rounded-lg border border-zinc-300 bg-white p-3">
+        <p className="text-sm font-medium text-black">Styles to share</p>
         {styles.length === 0 ? (
-          <p className="mt-1 text-xs text-zinc-300">No saved styles yet — save one from the popup first.</p>
+          <p className="mt-1 text-xs text-black">No saved styles yet — save one from the popup first.</p>
         ) : (
           <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto">
             {styles.map((x) => (
               <li key={x.id}>
-                <label className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-0.5 text-sm text-zinc-300 hover:bg-zinc-900">
+                <label className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-0.5 text-sm text-black hover:bg-zinc-100">
                   <input
                     type="checkbox"
                     checked={Boolean(selected[x.id])}
@@ -282,7 +282,7 @@ export function SharingSection({ settings, update }: Props) {
                     className="h-4 w-4 accent-violet-500"
                   />
                   <span className="min-w-0 flex-1 truncate">{x.name}</span>
-                  <span className="shrink-0 font-mono text-[11px] text-zinc-300">{x.css.length} chars</span>
+                  <span className="shrink-0 font-mono text-[11px] text-black">{x.css.length} chars</span>
                 </label>
               </li>
             ))}
@@ -296,12 +296,12 @@ export function SharingSection({ settings, update }: Props) {
             Download .json
           </ActionButton>
         </div>
-        {notice && <p className="mt-2 text-xs text-emerald-300">{notice}</p>}
+        {notice && <p className="mt-2 text-xs text-black">{notice}</p>}
       </div>
 
-      <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-3">
-        <p className="text-sm font-medium text-zinc-200">Cloud sync</p>
-        <p className="mt-0.5 text-xs text-zinc-300">
+      <div className="rounded-lg border border-zinc-300 bg-white p-3">
+        <p className="text-sm font-medium text-black">Cloud sync</p>
+        <p className="mt-0.5 text-xs text-black">
           {syncInfo
             ? syncInfo.state.signedIn
               ? `Signed in${syncInfo.state.email ? ` as ${syncInfo.state.email}` : ''}. Last-writer-wins per site.${
@@ -319,12 +319,12 @@ export function SharingSection({ settings, update }: Props) {
             {syncBusy ? 'Syncing…' : 'Sync now'}
           </ActionButton>
         </div>
-        {syncMsg && <p className="mt-2 text-xs text-zinc-300">{syncMsg}</p>}
+        {syncMsg && <p className="mt-2 text-xs text-black">{syncMsg}</p>}
       </div>
 
-      <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-3">
-        <p className="text-sm font-medium text-zinc-200">Dashboard webpage control</p>
-        <p className="mt-0.5 text-xs text-zinc-300">
+      <div className="rounded-lg border border-zinc-300 bg-white p-3">
+        <p className="text-sm font-medium text-black">Dashboard webpage control</p>
+        <p className="mt-0.5 text-xs text-black">
           Only these page origins may drive the extension from the dashboard webpage. Local dev
           servers are allowed by default — add your hosted dashboard URL to control the extension
           from anywhere.
@@ -337,13 +337,13 @@ export function SharingSection({ settings, update }: Props) {
         {origins.length > 0 ? (
           <ul className="mt-2 flex flex-wrap gap-1.5">
             {origins.map((origin) => (
-              <li key={origin} className="flex items-center gap-1 rounded-full bg-zinc-800 py-0.5 pl-2.5 pr-1 font-mono text-xs text-zinc-200">
+              <li key={origin} className="flex items-center gap-1 rounded-full bg-zinc-200 py-0.5 pl-2.5 pr-1 font-mono text-xs text-black">
                 {origin}
                 <button
                   type="button"
                   aria-label={`Remove ${origin}`}
                   onClick={() => removeOrigin(origin)}
-                  className="rounded-full px-1.5 text-zinc-300 hover:bg-zinc-700 hover:text-white"
+                  className="rounded-full px-1.5 text-black hover:bg-zinc-700 hover:text-white"
                 >
                   ✕
                 </button>
@@ -351,7 +351,7 @@ export function SharingSection({ settings, update }: Props) {
             ))}
           </ul>
         ) : (
-          <p className="mt-2 text-xs text-zinc-300">Using built-in local defaults.</p>
+          <p className="mt-2 text-xs text-black">Using built-in local defaults.</p>
         )}
       </div>
     </Section>

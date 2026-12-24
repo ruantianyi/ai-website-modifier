@@ -109,13 +109,13 @@ export function ModFinder({ site, onApply }: ModFinderProps) {
   return (
     <section aria-label="Find a public mod" className="space-y-2">
       <div className="flex items-center justify-between">
-        <label htmlFor="modfinder-query" className="text-xs font-semibold uppercase tracking-wide text-zinc-400">
+        <label htmlFor="modfinder-query" className="text-xs font-semibold uppercase tracking-wide text-black">
           {site ? `Find a public mod for ${site}` : 'Find a public mod'}
         </label>
       </div>
 
       {offline && (
-        <p role="status" className="rounded-lg border border-amber-600/50 bg-amber-950/40 px-2 py-1 text-xs text-amber-300">
+        <p role="status" className="rounded-lg border border-amber-600/50 bg-amber-100 px-2 py-1 text-xs text-black">
           You appear to be offline. Search needs a connection.
         </p>
       )}
@@ -129,7 +129,7 @@ export function ModFinder({ site, onApply }: ModFinderProps) {
           if (e.key === 'Enter' && !busy) void handleFind();
         }}
         placeholder={site ? `e.g. dark minimal theme for ${site}…` : 'e.g. dark minimal theme…'}
-        className="w-full rounded-lg border border-zinc-700 bg-zinc-900 p-2 text-sm text-zinc-100 placeholder:text-zinc-300 focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500"
+        className="w-full rounded-lg border border-zinc-400 bg-zinc-100 p-2 text-sm text-black placeholder:text-zinc-500 focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500"
       />
 
       <div className="flex gap-2">
@@ -146,7 +146,7 @@ export function ModFinder({ site, onApply }: ModFinderProps) {
           onClick={() => void handleAiPick()}
           disabled={busy}
           title="Ask AI to find and pick the best public mod"
-          className="rounded-lg border border-violet-600/60 px-4 py-1.5 text-sm font-semibold text-violet-300 hover:bg-violet-600/20 disabled:cursor-not-allowed disabled:opacity-40"
+          className="rounded-lg border border-violet-600/60 px-4 py-1.5 text-sm font-semibold text-black hover:bg-violet-600/20 hover:text-black disabled:cursor-not-allowed disabled:opacity-40"
         >
           {aiPicking ? 'AI picking…' : 'AI pick'}
         </button>
@@ -159,35 +159,35 @@ export function ModFinder({ site, onApply }: ModFinderProps) {
       )}
 
       {aiReason && aiPickId && (
-        <p role="status" className="rounded-lg border border-violet-600/40 bg-violet-950/40 px-2 py-1 text-xs text-violet-200">
+        <p role="status" className="rounded-lg border border-violet-600/40 bg-violet-100 px-2 py-1 text-xs text-black">
           AI pick: {aiReason}
         </p>
       )}
 
       {!searched && !busy && results.length === 0 && (
-        <p className="text-xs text-zinc-300">Search the community gallery, or let AI pick the best match.</p>
+        <p className="text-xs text-black">Search the community gallery, or let AI pick the best match.</p>
       )}
       {searched && !busy && results.length === 0 && !error && (
-        <p className="text-xs text-zinc-300">No public mods found. Try different keywords.</p>
+        <p className="text-xs text-black">No public mods found. Try different keywords.</p>
       )}
 
       {results.length > 0 && (
         <>
-        <p className="text-xs text-zinc-300">Apply previews the design - press Save in the main panel to keep it.</p>
+        <p className="text-xs text-black">Apply previews the design - press Save in the main panel to keep it.</p>
         <ul className="space-y-2">
           {results.map((mod) => (
-            <li key={mod.id} className="rounded-lg border border-zinc-700/60 bg-zinc-900 p-2">
+            <li key={mod.id} className="rounded-lg border border-zinc-400/60 bg-zinc-100 p-2">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-zinc-100">
+                  <p className="truncate text-sm font-medium text-black">
                     {mod.title}
                     {mod.id === aiPickId && (
-                      <span className="ml-2 rounded bg-violet-600/30 px-1.5 py-0.5 text-[10px] font-semibold text-violet-200">
+                      <span className="ml-2 rounded bg-violet-600/30 px-1.5 py-0.5 text-[10px] font-semibold text-black">
                         AI pick
                       </span>
                     )}
                   </p>
-                  <p className="text-xs text-zinc-300">
+                  <p className="text-xs text-black">
                     by {mod.author} · {mod.installs} installs · rating {mod.rating} · still works{' '}
                     {formatWorks(mod.stillWorksPct)} · {formatDate(mod.updatedAt)}
                   </p>
@@ -197,7 +197,7 @@ export function ModFinder({ site, onApply }: ModFinderProps) {
                     type="button"
                     onClick={() => setPreviewId((cur) => (cur === mod.id ? null : mod.id))}
                     aria-expanded={previewId === mod.id}
-                    className="rounded-md border border-zinc-700 px-2 py-1 text-xs text-zinc-300 hover:bg-zinc-800"
+                    className="rounded-md border border-zinc-400 px-2 py-1 text-xs text-black hover:bg-zinc-200"
                   >
                     {previewId === mod.id ? 'Hide' : 'Preview'}
                   </button>
@@ -212,7 +212,7 @@ export function ModFinder({ site, onApply }: ModFinderProps) {
                 </div>
               </div>
               {previewId === mod.id && (
-                <pre className="mt-1 max-h-32 overflow-auto rounded-md bg-zinc-950 p-2 text-xs leading-snug text-zinc-300">
+                <pre className="mt-1 max-h-32 overflow-auto rounded-md bg-white p-2 text-xs leading-snug text-black">
                   {mod.css.slice(0, 2000)}
                 </pre>
               )}

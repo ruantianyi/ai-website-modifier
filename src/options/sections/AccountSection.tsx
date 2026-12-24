@@ -295,11 +295,11 @@ export function AccountSection() {
           />
         }
       />
-      <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-xs text-zinc-400">
+      <div className="rounded-lg border border-zinc-300 bg-white p-3 text-xs text-black">
         {syncUsage ? (
           <p>
             Sync storage:{' '}
-            <span className="font-mono text-zinc-200">
+            <span className="font-mono text-black">
               {syncUsage.used.toLocaleString()} / {syncUsage.quota.toLocaleString()} bytes
             </span>{' '}
             ({Math.round((syncUsage.used / syncUsage.quota) * 100)}% used)
@@ -309,25 +309,25 @@ export function AccountSection() {
         )}
       </div>
 
-      <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-3">
-        <p className="text-sm font-medium text-zinc-200">
+      <div className="rounded-lg border border-zinc-300 bg-white p-3">
+        <p className="text-sm font-medium text-black">
           Cloud account{' '}
-          <span className="ml-1 rounded-full bg-zinc-800 px-2 py-0.5 text-[11px] font-semibold text-zinc-400">
+          <span className="ml-1 rounded-full bg-zinc-200 px-2 py-0.5 text-[11px] font-semibold text-black">
             optional
           </span>
         </p>
 
         {cloudSource === 'build' && cloudConfig && (
-          <p className="mt-1 text-xs text-zinc-300">Connected to {hostOf(cloudConfig.url)} (built into this install).</p>
+          <p className="mt-1 text-xs text-black">Connected to {hostOf(cloudConfig.url)} (built into this install).</p>
         )}
         {cloudSource === 'custom' && cloudConfig && (
-          <p className="mt-1 text-xs text-zinc-300">
+          <p className="mt-1 text-xs text-black">
             Connected to {hostOf(cloudConfig.url)} (your key).{' '}
             <button
               type="button"
               onClick={clearCustomCloud}
               disabled={authBusy}
-              className="underline hover:text-red-300 disabled:opacity-40"
+              className="underline hover:text-black disabled:opacity-40"
             >
               Remove
             </button>
@@ -335,7 +335,7 @@ export function AccountSection() {
         )}
         {cloudSource === 'none' && (
           <div className="mt-2 space-y-2">
-            <p className="text-xs text-zinc-300">
+            <p className="text-xs text-black">
               Paste your Supabase project URL and anon key (from the project dashboard) to enable cloud sign-in
               and sharing. Stored only in this browser.
             </p>
@@ -359,9 +359,9 @@ export function AccountSection() {
         {cloudConfig &&
           (session ? (
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs text-zinc-400">
+              <p className="text-xs text-black">
                 <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-emerald-400" aria-hidden="true" />
-                Signed in as <span className="font-semibold text-zinc-200">{session.userEmail}</span>
+                Signed in as <span className="font-semibold text-black">{session.userEmail}</span>
               </p>
               <ActionButton onClick={doSignOut} disabled={authBusy}>
                 Sign out
@@ -369,7 +369,7 @@ export function AccountSection() {
             </div>
           ) : (
             <div className="mt-2 space-y-2">
-              <p className="text-xs text-zinc-300">
+              <p className="text-xs text-black">
                 Sign in with a one-time email code. No password needed.
               </p>
               <div className="flex flex-wrap items-center gap-2">
@@ -402,7 +402,7 @@ export function AccountSection() {
             </div>
           ))}
 
-        {authMsg && <p className="mt-2 text-xs text-zinc-300">{authMsg}</p>}
+        {authMsg && <p className="mt-2 text-xs text-black">{authMsg}</p>}
       </div>
 
       <StoreStatusLine status={status} />

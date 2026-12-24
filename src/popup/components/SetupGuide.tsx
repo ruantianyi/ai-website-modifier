@@ -28,22 +28,22 @@ export function SetupGuide() {
   return (
     <section
       aria-label="Get started"
-      className="rounded-lg border border-violet-500/40 bg-violet-950/30 px-3 py-2"
+      className="rounded-lg border border-violet-500/40 bg-violet-100 px-3 py-2"
     >
       <div className="flex items-center justify-between gap-2">
-        <p className="text-xs font-bold text-zinc-100">Get started</p>
+        <p className="text-xs font-bold text-black">Get started</p>
         <button
           type="button"
           onClick={dismiss}
           aria-label="Dismiss setup guide"
-          className="rounded px-1 text-xs text-zinc-200 hover:bg-violet-800 hover:text-white"
+          className="rounded px-1 text-xs text-black hover:bg-violet-800 hover:text-white"
         >
           ✕
         </button>
       </div>
-      <ol className="mt-1 space-y-1.5 text-xs text-zinc-200">
+      <ol className="mt-1 space-y-1.5 text-xs text-black">
         <li>
-          <span className="font-semibold text-zinc-100">1. Get an AI engine.</span>
+          <span className="font-semibold text-black">1. Get an AI engine.</span>
           <div className="mt-1 flex flex-wrap gap-1.5">
             <button
               type="button"
@@ -55,18 +55,18 @@ export function SetupGuide() {
             <button
               type="button"
               onClick={openAiModel}
-              className="rounded-md border border-zinc-600 px-2 py-1 text-xs font-medium text-zinc-100 hover:bg-zinc-800"
+              className="rounded-md border border-zinc-600 px-2 py-1 text-xs font-medium text-black hover:bg-zinc-200"
             >
               Add an API key
             </button>
           </div>
         </li>
         <li>
-          <span className="font-semibold text-zinc-100">2.</span> Describe the look you want in
+          <span className="font-semibold text-black">2.</span> Describe the look you want in
           the box below.
         </li>
         <li>
-          <span className="font-semibold text-zinc-100">3.</span> Press Generate, compare
+          <span className="font-semibold text-black">3.</span> Press Generate, compare
           Before/After, then Save.
         </li>
       </ol>

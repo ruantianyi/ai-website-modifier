@@ -58,7 +58,7 @@ export function Slider({ id, value, min, max, step = 1, onChange, format }: Slid
         onChange={(e) => onChange(Number(e.target.value))}
         className="h-1.5 w-36 cursor-pointer appearance-none rounded-full bg-zinc-700 accent-violet-500"
       />
-      <span className="w-14 text-right font-mono text-xs text-zinc-300">{format ? format(value) : value}</span>
+      <span className="w-14 text-right font-mono text-xs text-black">{format ? format(value) : value}</span>
     </span>
   );
 }
@@ -80,7 +80,7 @@ export function Select({ id, value, options, onChange, label }: SelectProps) {
       aria-label={label}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className="rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-sm text-zinc-100 focus:border-violet-500 focus:outline-none"
+      className="rounded-lg border border-zinc-400 bg-white px-2.5 py-1.5 text-sm text-black focus:border-violet-500 focus:outline-none"
     >
       {options.map((o) => (
         <option key={o.value} value={o.value}>
@@ -134,13 +134,13 @@ export function RadioGroup<T extends string>({
               className={`rounded-lg border px-3 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
                 selected
                   ? 'border-violet-500 bg-violet-600/15'
-                  : 'border-zinc-800 bg-zinc-950 hover:border-zinc-700'
+                  : 'border-zinc-300 bg-white hover:border-zinc-400'
               }`}
             >
-              <span className={`block text-sm font-medium ${selected ? 'text-violet-200' : 'text-zinc-200'}`}>
+              <span className="block text-sm font-medium text-black">
                 {o.label}
               </span>
-              {o.hint && <span className="mt-0.5 block text-xs text-zinc-300">{o.hint}</span>}
+              {o.hint && <span className="mt-0.5 block text-xs text-black">{o.hint}</span>}
             </button>
           );
         })}
@@ -148,7 +148,7 @@ export function RadioGroup<T extends string>({
     );
   }
   return (
-    <span id={id} role="radiogroup" aria-label={label} className="inline-flex overflow-hidden rounded-lg border border-zinc-700">
+    <span id={id} role="radiogroup" aria-label={label} className="inline-flex overflow-hidden rounded-lg border border-zinc-400">
       {options.map((o) => {
         const selected = o.value === value;
         return (
@@ -161,7 +161,7 @@ export function RadioGroup<T extends string>({
             disabled={disabled}
             onClick={() => onChange(o.value)}
             className={`px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-              selected ? 'bg-violet-600 text-white' : 'bg-zinc-950 text-zinc-300 hover:bg-zinc-800'
+              selected ? 'bg-violet-600 text-white' : 'bg-white text-black hover:bg-zinc-200'
             }`}
           >
             {o.label}
@@ -191,10 +191,10 @@ export function ProgressBar({ percent, label }: ProgressBarProps) {
       aria-label={label ?? 'Progress'}
     >
       <span className="flex items-center gap-2">
-        <span className="block h-2 flex-1 overflow-hidden rounded-full bg-zinc-800">
+        <span className="block h-2 flex-1 overflow-hidden rounded-full bg-zinc-200">
           <span className="block h-full rounded-full bg-violet-500 transition-all" style={{ width: `${p}%` }} />
         </span>
-        <span className="font-mono text-xs text-zinc-400">{p}%</span>
+        <span className="font-mono text-xs text-black">{p}%</span>
       </span>
     </span>
   );
@@ -223,7 +223,7 @@ export function TextField({ id, value, onChange, placeholder, label, type = 'tex
       maxLength={maxLength}
       onChange={(e) => onChange(maxLength ? e.target.value.slice(0, maxLength) : e.target.value)}
       placeholder={placeholder}
-      className={`w-64 rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-sm text-zinc-100 placeholder:text-zinc-400 focus:border-violet-500 focus:outline-none ${
+      className={`w-64 rounded-lg border border-zinc-400 bg-white px-2.5 py-1.5 text-sm text-black placeholder:text-zinc-500 focus:border-violet-500 focus:outline-none ${
         mono ? 'font-mono' : ''
       }`}
     />
@@ -248,7 +248,7 @@ export function NumberField({ id, value, min, max, onChange, label }: NumberFiel
         type="button"
         aria-label={`Decrease ${label}`}
         onClick={() => onChange(Math.max(min, value - 1))}
-        className="rounded-md bg-zinc-800 px-2 py-1 text-sm text-zinc-300 hover:bg-zinc-700"
+        className="rounded-md bg-zinc-200 px-2 py-1 text-sm text-black hover:bg-zinc-700"
       >
         −
       </button>
@@ -263,13 +263,13 @@ export function NumberField({ id, value, min, max, onChange, label }: NumberFiel
           const n = Number(e.target.value);
           if (Number.isFinite(n)) onChange(Math.min(max, Math.max(min, Math.round(n))));
         }}
-        className="w-14 rounded-md border border-zinc-700 bg-zinc-950 px-1 py-1 text-center text-sm text-zinc-100 focus:border-violet-500 focus:outline-none"
+        className="w-14 rounded-md border border-zinc-400 bg-white px-1 py-1 text-center text-sm text-black focus:border-violet-500 focus:outline-none"
       />
       <button
         type="button"
         aria-label={`Increase ${label}`}
         onClick={() => onChange(Math.min(max, value + 1))}
-        className="rounded-md bg-zinc-800 px-2 py-1 text-sm text-zinc-300 hover:bg-zinc-700"
+        className="rounded-md bg-zinc-200 px-2 py-1 text-sm text-black hover:bg-zinc-700"
       >
         +
       </button>
@@ -328,14 +328,14 @@ export function ApiKeyField({ id, label, hasKey, saving, onSave, onClear }: ApiK
         placeholder={hasKey ? '•••••••• (stored)' : 'Paste API key…'}
         autoComplete="off"
         spellCheck={false}
-        className="w-52 rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-violet-500 focus:outline-none"
+        className="w-52 rounded-lg border border-zinc-400 bg-white px-2.5 py-1.5 font-mono text-xs text-black placeholder:text-zinc-500 focus:border-violet-500 focus:outline-none"
       />
       <button
         type="button"
         onClick={() => setRevealed((r) => !r)}
         title={revealed ? 'Hide key' : 'Show key'}
         aria-label={revealed ? 'Hide key' : 'Show key'}
-        className="rounded-md bg-zinc-800 px-2 py-1.5 text-xs text-zinc-300 hover:bg-zinc-700"
+        className="rounded-md bg-zinc-200 px-2 py-1.5 text-xs text-black hover:bg-zinc-700"
       >
         {revealed ? '🙈' : '👁'}
       </button>
@@ -351,14 +351,14 @@ export function ApiKeyField({ id, label, hasKey, saving, onSave, onClear }: ApiK
         <button
           type="button"
           onClick={() => void handleClear()}
-          className="rounded-md px-2 py-1.5 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-red-400"
+          className="rounded-md px-2 py-1.5 text-xs text-black hover:bg-zinc-200 hover:text-red-400"
         >
           Remove
         </button>
       )}
     </span>
     {error && (
-      <span role="alert" className="text-xs text-red-300">
+      <span role="alert" className="text-xs text-black">
         Could not save key: {error}
       </span>
     )}
@@ -375,12 +375,12 @@ interface StoreStatusLineProps {
 
 /** Footer line for the self-contained sections bound to chrome.storage.local. */
 export function StoreStatusLine({ status, savedLabel = 'Saved to this browser' }: StoreStatusLineProps) {
-  if (status === 'loading') return <p className="text-xs text-zinc-300">Loading…</p>;
-  if (status === 'saving') return <p className="text-xs text-amber-300">Saving…</p>;
+  if (status === 'loading') return <p className="text-xs text-black">Loading…</p>;
+  if (status === 'saving') return <p className="text-xs text-black">Saving…</p>;
   if (status === 'error') {
-    return <p className="text-xs text-red-300">Could not load or save these settings. Reload the page to retry.</p>;
+    return <p className="text-xs text-black">Could not load or save these settings. Reload the page to retry.</p>;
   }
-  return <p className="text-xs text-zinc-400">✓ {savedLabel}</p>;
+  return <p className="text-xs text-black">✓ {savedLabel}</p>;
 }
 
 /* ---------- Buttons ---------- */
@@ -398,8 +398,8 @@ export function ActionButton({ onClick, children, variant = 'secondary', disable
     variant === 'primary'
       ? 'bg-violet-600 text-white hover:bg-violet-500'
       : variant === 'danger'
-        ? 'bg-red-600/15 text-red-300 border border-red-500/50 hover:bg-red-600/25'
-        : 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700';
+        ? 'bg-red-600/15 text-black border border-red-500/50 hover:bg-red-600/25'
+        : 'bg-zinc-200 text-black hover:bg-zinc-700';
   return (
     <button
       type="button"

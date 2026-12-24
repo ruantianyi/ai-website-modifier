@@ -32,9 +32,12 @@ import {
   setPreview,
   setSiteEnabled,
   siteKeyForUrl,
+  startAutoBrowse,
   startElementPicker,
   undoLastChange,
 } from './api';
+import { classifyPrompt } from './intent';
+import { ModelPicker } from './components/ModelPicker';
 import { PromptBox } from './components/PromptBox';
 import { ModeToggle } from './components/ModeToggle';
 import { TargetChip } from './components/TargetChip';
@@ -55,14 +58,46 @@ interface Notice {
 }
 
 const NOTICE_STYLES: Record<Notice['kind'], string> = {
-  error: 'border-red-500/40 bg-red-500/10 text-red-200',
+  error: 'border-red-500/40 bg-red-500/10 text-black',
   success: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200',
   info: 'border-sky-500/40 bg-sky-500/10 text-sky-200',
 };
 
+function NoticeText({ text }: { text: string }) {
+  if (text.length <= 220) return <p>{text}</p>;
+  const marker = text.indexOf(' Details:');
+  let head = marker >= 0 ? text.slice(0, marker) : '';
+  if (!head) {
+    const first = text.match(/^.*?[.!?](?=\s|$)/);
+    head = first ? first[0] : text.slice(0, 220);
+  }
+  return (
+    <div className="min-w-0">
+      <p>{head}</p>
+      <details className="mt-1">
+        <summary className="cursor-pointer underline">Details</summary>
+        <p className="mt-0.5 break-words">{text}</p>
+      </details>
+    </div>
+  );
+}
+
+type PanelView = 'home' | 'chat' | 'browse' | 'looks';
+type TaskMode = 'auto' | 'modify' | 'browse';
+
+const VIEW_TITLES: Record<Exclude<PanelView, 'home'>, string> = {
+  chat: 'Chat',
+  browse: 'Auto Browse',
+  looks: 'Find a look',
+};
+
+const SUGGESTION_CHIPS = ['Make it dark and modern', 'Bigger text, more spacing', 'Hide ads and popups'];
+
 export function App() {
   const [tab, setTab] = useState<ActiveTabInfo | null>(null);
   const [site, setSite] = useState<string | undefined>(undefined);
+  const [view, setView] = useState<PanelView>('home');
+  const [taskMode, setTaskMode] = useState<TaskMode>('auto');
   const [booting, setBooting] = useState(true);
   const [bootError, setBootError] = useState<string | null>(null);
   const [bootAttempt, setBootAttempt] = useState(0);
@@ -188,16 +223,16 @@ export function App() {
     void clearPendingTarget().catch(() => undefined);
   };
 
-  const handleGenerate = async (): Promise<void> => {
-    if (!tab || !site || generating) return;
+  const handleGenerate = async (): Promise<boolean> => {
+    if (!tab || !site || generating) return false;
     const trimmed = prompt.trim();
     if (trimmed.length < 3) {
       setNotice({ kind: 'error', text: 'Describe the look in a few words first.' });
-      return;
+      return false;
     }
     if (mode === 'element' && !target) {
       setNotice({ kind: 'error', text: 'Pick an element first, or switch to Whole page mode.' });
-      return;
+      return false;
     }
     setGenerating(true);
     setNotice(null);
@@ -227,6 +262,7 @@ export function App() {
           pollBusy = false;
         });
     }, 1000);
+    let ok = false;
     try {
       const generated = await generateDesign({
         prompt: trimmed,
@@ -235,7 +271,7 @@ export function App() {
         selector: target?.selector,
         tabId,
       });
-      if (genCancelled.current) return;
+      if (genCancelled.current) return false;
       setResult(generated);
       if (!generated.css.trim()) {
         setPreviewOn(false);
@@ -243,11 +279,12 @@ export function App() {
           kind: 'error',
           text: generated.explanation || 'Generation produced no CSS. Try a different prompt.',
         });
-        return;
+        return false;
       }
       try {
         await setPreview(tab.id, generated.css, generated.js);
         setPreviewOn(true);
+        ok = true;
       } catch (previewErr) {
         setPreviewOn(false);
         setNotice({
@@ -267,6 +304,7 @@ export function App() {
       setCancelling(false);
       setGenerating(false);
     }
+    return ok;
   };
 
   const handleCancelGenerate = async (): Promise<void> => {
@@ -277,6 +315,50 @@ export function App() {
       await cancelGenerate(tab.id);
     } catch {
       /* timed-out cancels still stop the local wait */
+    }
+  };
+
+  const runBrowse = async (goal: string, doneText: string): Promise<void> => {
+    if (!tab) return;
+    try {
+      await startAutoBrowse({ goal, startUrl: tab.url });
+      setNotice({ kind: 'success', text: doneText });
+      setView('browse');
+    } catch (err) {
+      setNotice({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
+    }
+  };
+
+  const handleSend = async (): Promise<void> => {
+    if (generating || booting || !tab) return;
+    const trimmed = prompt.trim();
+    if (taskMode === 'browse') {
+      if (trimmed.length < 3) {
+        setNotice({ kind: 'error', text: 'Describe the browsing goal first.' });
+        return;
+      }
+      await runBrowse(trimmed, 'Auto Browse started in its own tab group.');
+      return;
+    }
+    if (taskMode === 'modify') {
+      await handleGenerate();
+      return;
+    }
+    const { intent } = classifyPrompt(trimmed);
+    if (intent === 'browse') {
+      if (trimmed.length < 3) {
+        setNotice({ kind: 'error', text: 'Describe the browsing goal first.' });
+        return;
+      }
+      await runBrowse(trimmed, 'Auto picked: Auto Browse.');
+      return;
+    }
+    const modified = await handleGenerate();
+    if (!modified) return;
+    if (intent === 'both') {
+      await runBrowse(trimmed, 'Auto picked: both - restyled this page, then started Auto Browse.');
+    } else {
+      setNotice({ kind: 'info', text: 'Auto picked: Modify website.' });
     }
   };
 
@@ -447,7 +529,7 @@ export function App() {
   const siteEnabled = siteState?.enabled ?? false;
   const disabledReason = (() => {
     if (generating || booting) return '';
-    if (prompt.trim().length < 3) return 'Describe the look first (a few words).';
+    if (prompt.trim().length < 3) return 'Write a prompt first - a restyle, a task, or both.';
     if (siteState && !siteState.enabled) return 'This site is paused - turn it back on above to generate.';
     if (mode === 'element' && target === null) return 'Pick an element on the page first.';
     return '';
@@ -460,13 +542,34 @@ export function App() {
     !generating &&
     !booting;
   const controlsDisabled = booting || site === undefined;
+  const canSend =
+    site !== undefined &&
+    siteEnabled &&
+    prompt.trim().length >= 3 &&
+    (taskMode !== 'modify' || mode === 'page' || target !== null) &&
+    !generating &&
+    !booting;
 
   return (
-    <div className="flex h-full w-full flex-col bg-zinc-950 text-zinc-100">
-      <header className="flex items-center justify-between gap-2 border-b border-zinc-800 px-3 py-2">
-        <div className="min-w-0">
-          <h1 className="text-sm font-bold leading-tight">AI Website Modifier</h1>
-          <p className="truncate font-mono text-[11px] text-zinc-300">{site ?? 'Not a web page'}</p>
+    <div className="flex h-full w-full flex-col bg-white text-black">
+      <header className="flex items-center justify-between gap-2 border-b border-zinc-300 px-3 py-2">
+        <div className="flex min-w-0 items-center gap-2">
+          {view !== 'home' && (
+            <button
+              type="button"
+              onClick={() => setView('home')}
+              aria-label="Back to home"
+              className="shrink-0 rounded-md px-1.5 py-1 text-xs font-semibold text-black hover:bg-zinc-200"
+            >
+              ← Home
+            </button>
+          )}
+          <div className="min-w-0">
+            <h1 className="text-sm font-bold leading-tight">
+              {view === 'home' ? 'AI Website Modifier' : VIEW_TITLES[view]}
+            </h1>
+            <p className="truncate font-mono text-[11px] text-black">{site ?? 'Not a web page'}</p>
+          </div>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           <AuthChip status={auth} loading={booting} onSignIn={openOptionsPage} />
@@ -475,48 +578,74 @@ export function App() {
             onClick={openOptionsPage}
             aria-label="Open settings"
             title="Open settings"
-            className="rounded-md px-1.5 py-1 text-sm text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+            className="rounded-md px-1.5 py-1 text-sm text-black hover:bg-zinc-200 hover:text-black"
           >
             <span aria-hidden="true">⚙</span>
           </button>
         </div>
       </header>
 
-      <main className="awm-scroll flex-1 space-y-2.5 overflow-y-auto px-3 py-2.5">
+      <main className="flex min-h-0 flex-1 flex-col">
         {notice && (
-          <div
-            role={notice.kind === 'error' ? 'alert' : 'status'}
-            className={`flex items-start justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs ${NOTICE_STYLES[notice.kind]}`}
-          >
-            <p>{notice.text}</p>
-            <button
-              type="button"
-              onClick={() => setNotice(null)}
-              aria-label="Dismiss message"
-              className="shrink-0 rounded px-1 text-current opacity-70 hover:opacity-100"
+          <div className="px-3 pt-2.5">
+            <div
+              role={notice.kind === 'error' ? 'alert' : 'status'}
+              className={`flex items-start justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs ${NOTICE_STYLES[notice.kind]}`}
             >
-              ✕
-            </button>
+              <NoticeText text={notice.text} />
+              <button
+                type="button"
+                onClick={() => setNotice(null)}
+                aria-label="Dismiss message"
+                className="shrink-0 rounded px-1 text-current opacity-70 hover:opacity-100"
+              >
+                ✕
+              </button>
+            </div>
           </div>
         )}
 
         {booting && !tab ? (
-          <p className="py-6 text-center text-xs text-zinc-300">Loading…</p>
+          <p className="py-6 text-center text-xs text-black">Loading…</p>
         ) : bootError ? (
-          <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-center">
-            <p role="alert" className="text-xs text-zinc-300">
-              {bootError}
-            </p>
+          <div className="px-3 py-2.5">
+            <div className="rounded-lg border border-zinc-300 bg-white p-3 text-center">
+              <p role="alert" className="text-xs text-black">
+                {bootError}
+              </p>
+              <button
+                type="button"
+                onClick={() => setBootAttempt((n) => n + 1)}
+                className="mt-2 rounded-md bg-zinc-200 px-3 py-1.5 text-xs font-medium text-black hover:bg-zinc-700"
+              >
+                Retry
+              </button>
+            </div>
+          </div>
+        ) : view === 'home' ? (
+          <div className="awm-scroll flex-1 space-y-2.5 overflow-y-auto px-3 py-2.5">
+            <SetupGuide />
             <button
               type="button"
-              onClick={() => setBootAttempt((n) => n + 1)}
-              className="mt-2 rounded-md bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-100 hover:bg-zinc-700"
+              onClick={() => setView('chat')}
+              className="block w-full rounded-xl border border-zinc-300 bg-zinc-100 px-4 py-3 text-left text-xs text-black"
             >
-              Retry
+              Chat - restyle this page
             </button>
-          </div>
-        ) : (
-          <>
+            <button
+              type="button"
+              onClick={() => setView('browse')}
+              className="block w-full rounded-xl border border-zinc-300 bg-zinc-100 px-4 py-3 text-left text-xs text-black"
+            >
+              Auto Browse - AI does a task for you
+            </button>
+            <button
+              type="button"
+              onClick={() => setView('looks')}
+              className="block w-full rounded-xl border border-zinc-300 bg-zinc-100 px-4 py-3 text-left text-xs text-black"
+            >
+              Find a look - designs other people made
+            </button>
             {site ? (
               <>
                 <AllowlistToggle
@@ -526,14 +655,14 @@ export function App() {
                   busy={siteBusy}
                   onToggle={(enabled) => void handleToggleSite(enabled)}
                 />
-                <p className="-mt-1.5 text-[11px] text-zinc-300">
+                <p className="-mt-1.5 text-[11px] text-black">
                   {siteState?.hasActiveStyle
                     ? 'A saved style is active on this site.'
                     : 'No saved style on this site yet.'}
                 </p>
               </>
             ) : (
-              <p className="rounded-lg border border-zinc-800 bg-zinc-950 p-2.5 text-xs text-zinc-400">
+              <p className="rounded-lg border border-zinc-300 bg-white p-2.5 text-xs text-black">
                 Open any website to start restyling. The popup only runs on http(s) pages —
                 not on browser settings or the new-tab page.
               </p>
@@ -543,58 +672,13 @@ export function App() {
                 Paused on {site} — enable above to generate or preview.
               </p>
             )}
-
-            <SetupGuide />
-
+          </div>
+        ) : view === 'browse' ? (
+          <div className="awm-scroll flex-1 space-y-2.5 overflow-y-auto px-3 py-2.5">
             <AutoBrowseRow />
-
-            <ModeToggle mode={mode} disabled={controlsDisabled || generating} onChange={handleModeChange} />
-            {mode === 'element' && (
-              <TargetChip
-                target={target}
-                picking={picking}
-                disabled={controlsDisabled || generating}
-                onPick={() => void handlePick()}
-                onClear={handleClearTarget}
-              />
-            )}
-            <PromptBox
-              value={prompt}
-              disabled={controlsDisabled || generating}
-              onChange={handlePromptChange}
-              onSubmit={() => void handleGenerate()}
-            />
-            <GenerateBar
-              canGenerate={canGenerate}
-              disabledReason={disabledReason}
-              generating={generating}
-              progress={genProgress}
-              cancelling={cancelling}
-              hasResult={result !== null && result.css.trim().length > 0}
-              previewOn={previewOn}
-              previewBusy={previewBusy}
-              saving={saving}
-              canUndo={versions.length > 0 && site !== undefined}
-              undoing={undoing}
-              onGenerate={() => void handleGenerate()}
-              onCancel={() => void handleCancelGenerate()}
-              onPreviewChange={(showAfter) => void handlePreviewChange(showAfter)}
-              onSave={() => void handleSave()}
-              onUndo={() => void handleUndo()}
-            />
-            {result && (result.explanation || result.model) && (
-              <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-2">
-                {result.explanation && <p className="text-xs text-zinc-400">{result.explanation}</p>}
-                <p className="mt-0.5 text-[11px] text-zinc-400">Generated with {result.model}</p>
-              </div>
-            )}
-            <SafetyPanel result={result} />
-            <HistoryDropdown
-              versions={versions}
-              disabled={controlsDisabled}
-              restoringId={restoringId}
-              onRestore={(version) => void handleRestore(version)}
-            />
+          </div>
+        ) : view === 'looks' ? (
+          <div className="awm-scroll flex-1 space-y-2.5 overflow-y-auto px-3 py-2.5">
             {site && (
               <SharedDesigns
                 designs={shared}
@@ -612,11 +696,129 @@ export function App() {
                 onApply={(css, label) => handleApplyFinderMod(css, label)}
               />
             )}
-          </>
+          </div>
+        ) : (
+          <div className="flex min-h-0 flex-1 flex-col">
+            <div className="awm-scroll flex-1 space-y-2.5 overflow-y-auto px-3 py-2.5">
+              {site ? (
+                <>
+                  <AllowlistToggle
+                    site={site}
+                    checked={siteState?.enabled ?? true}
+                    disabled={booting}
+                    busy={siteBusy}
+                    onToggle={(enabled) => void handleToggleSite(enabled)}
+                  />
+                  <p className="-mt-1.5 text-[11px] text-black">
+                    {siteState?.hasActiveStyle
+                      ? 'A saved style is active on this site.'
+                      : 'No saved style on this site yet.'}
+                  </p>
+                </>
+              ) : (
+                <p className="rounded-lg border border-zinc-300 bg-white p-2.5 text-xs text-black">
+                  Open any website to start restyling. The popup only runs on http(s) pages —
+                  not on browser settings or the new-tab page.
+                </p>
+              )}
+              {site && siteState && !siteState.enabled && (
+                <p className="rounded-lg border border-sky-500/40 bg-sky-500/10 p-2 text-xs text-sky-200">
+                  Paused on {site} — enable above to generate or preview.
+                </p>
+              )}
+
+              <ModeToggle mode={mode} disabled={controlsDisabled || generating} onChange={handleModeChange} />
+              {mode === 'element' && (
+                <TargetChip
+                  target={target}
+                  picking={picking}
+                  disabled={controlsDisabled || generating}
+                  onPick={() => void handlePick()}
+                  onClear={handleClearTarget}
+                />
+              )}
+              {result && (result.explanation || result.model) && (
+                <div className="rounded-lg border border-zinc-300 bg-white p-2">
+                  {result.explanation && <p className="text-xs text-black">{result.explanation}</p>}
+                  <p className="mt-0.5 text-[11px] text-black">Generated with {result.model}</p>
+                </div>
+              )}
+              <SafetyPanel result={result} />
+              <GenerateBar
+                hideGenerate
+                canGenerate={canGenerate}
+                disabledReason={disabledReason}
+                generating={generating}
+                progress={genProgress}
+                cancelling={cancelling}
+                hasResult={result !== null && result.css.trim().length > 0}
+                previewOn={previewOn}
+                previewBusy={previewBusy}
+                saving={saving}
+                canUndo={versions.length > 0 && site !== undefined}
+                undoing={undoing}
+                onGenerate={() => void handleGenerate()}
+                onCancel={() => void handleCancelGenerate()}
+                onPreviewChange={(showAfter) => void handlePreviewChange(showAfter)}
+                onSave={() => void handleSave()}
+                onUndo={() => void handleUndo()}
+              />
+              <HistoryDropdown
+                versions={versions}
+                disabled={controlsDisabled}
+                restoringId={restoringId}
+                onRestore={(version) => void handleRestore(version)}
+              />
+            </div>
+            <div className="sticky bottom-0 border-t border-zinc-300 bg-white p-2">
+              <div className="mb-1.5 flex flex-wrap gap-1.5">
+                {SUGGESTION_CHIPS.map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => handlePromptChange(chip)}
+                    disabled={controlsDisabled || generating}
+                    className="rounded-full border border-zinc-300 bg-zinc-100 px-2.5 py-1 text-xs text-black disabled:opacity-50"
+                  >
+                    {chip}
+                  </button>
+                ))}
+              </div>
+              <PromptBox
+                value={prompt}
+                disabled={controlsDisabled || generating}
+                onChange={handlePromptChange}
+                onSubmit={() => void handleSend()}
+              />
+              <div className="mt-1.5 flex items-center gap-2">
+                <ModelPicker />
+                <select
+                  aria-label="Mode"
+                  value={taskMode}
+                  onChange={(e) => setTaskMode(e.target.value as TaskMode)}
+                  className="ml-auto rounded-full border border-zinc-400 bg-white px-2 py-1.5 text-xs text-black"
+                >
+                  <option value="auto">Auto</option>
+                  <option value="modify">Modify website</option>
+                  <option value="browse">Auto Browse</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => void (generating ? handleCancelGenerate() : handleSend())}
+                  disabled={generating ? cancelling : !canSend}
+                  aria-label="Send"
+                  title={generating ? 'Cancel generation' : 'Send'}
+                  className="h-9 w-9 shrink-0 rounded-full bg-violet-600 text-white hover:bg-violet-500 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-500"
+                >
+                  {generating ? '■' : '➤'}
+                </button>
+              </div>
+            </div>
+          </div>
         )}
       </main>
 
-      <footer className="border-t border-zinc-800 px-3 py-1.5">
+      <footer className="border-t border-zinc-300 px-3 py-1.5">
         <ReportButton site={site} disabled={!site || booting} onReport={handleReport} />
       </footer>
     </div>

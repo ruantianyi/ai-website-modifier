@@ -26,26 +26,26 @@ export function SharedDesigns({
   onRetry,
 }: SharedDesignsProps) {
   return (
-    <section aria-label="Shared designs for this site" className="rounded-lg border border-zinc-800 bg-zinc-950 p-2.5">
-      <h2 className="text-xs font-semibold uppercase tracking-wide text-zinc-400">
+    <section aria-label="Shared designs for this site" className="rounded-lg border border-zinc-300 bg-white p-2.5">
+      <h2 className="text-xs font-semibold uppercase tracking-wide text-black">
         Popular for this site
       </h2>
-      <p className="mt-0.5 text-xs text-zinc-300">Applies immediately to this site.</p>
+      <p className="mt-0.5 text-xs text-black">Applies immediately to this site.</p>
       {loading ? (
-        <p className="mt-1 text-xs text-zinc-300">Loading shared designs…</p>
+        <p className="mt-1 text-xs text-black">Loading shared designs…</p>
       ) : failed ? (
         <div className="mt-1 flex items-center justify-between gap-2">
-          <p className="text-xs text-zinc-300">Could not load shared designs.</p>
+          <p className="text-xs text-black">Could not load shared designs.</p>
           <button
             type="button"
             onClick={onRetry}
-            className="rounded-md bg-zinc-800 px-2 py-1 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
+            className="rounded-md bg-zinc-200 px-2 py-1 text-xs font-medium text-black hover:bg-zinc-700"
           >
             Retry
           </button>
         </div>
       ) : designs.length === 0 ? (
-        <p className="mt-1 text-xs text-zinc-300">
+        <p className="mt-1 text-xs text-black">
           No shared designs for this site yet — yours could be the first.
         </p>
       ) : (
@@ -53,16 +53,16 @@ export function SharedDesigns({
           {designs.map((design) => {
             const applying = applyingId === design.id;
             return (
-              <li key={design.id} className="rounded-md border border-zinc-800 bg-zinc-900 p-2">
+              <li key={design.id} className="rounded-md border border-zinc-300 bg-zinc-100 p-2">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="truncate text-xs font-medium text-zinc-100" title={design.title}>
+                  <p className="truncate text-xs font-medium text-black" title={design.title}>
                     {design.title}
                   </p>
-                  <span className="shrink-0 text-xs text-zinc-300">
+                  <span className="shrink-0 text-xs text-black">
                     {formatInstalls(design.installs)} installs
                   </span>
                 </div>
-                <p className="mt-0.5 line-clamp-2 text-xs text-zinc-300">
+                <p className="mt-0.5 line-clamp-2 text-xs text-black">
                   by {design.author} · {design.description}
                 </p>
                 <button
@@ -70,7 +70,7 @@ export function SharedDesigns({
                   disabled={disabled || applyingId !== null}
                   onClick={() => onApply(design)}
                   title={`Apply "${design.title}" to this site`}
-                  className="mt-1.5 w-full rounded-md bg-zinc-800 px-2 py-1 text-xs font-semibold text-violet-200 hover:bg-violet-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+                  className="mt-1.5 w-full rounded-md bg-zinc-200 px-2 py-1 text-xs font-semibold text-black hover:bg-violet-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {applying ? 'Applying…' : 'Apply now'}
                 </button>
