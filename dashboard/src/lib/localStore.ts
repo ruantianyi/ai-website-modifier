@@ -21,8 +21,12 @@ function read<T>(key: string, fallback: T): T {
 function write(key: string, value: unknown): void {
   try {
     localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    /* quota exceeded — caller surfaces the error on next read mismatch */
+  } catch (err) {
+    // Never swallow a failed save: the caller must not report success for
+    // data that was not persisted (typically localStorage quota).
+    throw new Error(
+      `Could not save locally — browser storage is full or unavailable (${err instanceof Error ? err.message : String(err)}). Delete some designs/files and try again.`,
+    );
   }
 }
 

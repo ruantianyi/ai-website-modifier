@@ -156,12 +156,17 @@ export default function App(): JSX.Element {
   /** Install = save CSS locally + count the install + download the file. */
   const installCloud = useCallback(async (d: Design) => {
     const now = new Date().toISOString();
-    saveLocalDesign({
+    try {
+      saveLocalDesign({
       id: uid('d'), site: d.site, title: d.title, description: d.description,
       prompt: d.prompt, css: d.css, js: '', cloudId: d.id,
       beforeShot: d.before_url, afterShot: d.after_url,
-      createdAt: now, updatedAt: now,
-    });
+        createdAt: now, updatedAt: now,
+      });
+    } catch (e) {
+      flash('err', (e as Error).message);
+      return;
+    }
     refreshLocals();
     try {
       await installDesign(d.id, `${installDedupePrefix()}:${d.id}`);
@@ -173,12 +178,18 @@ export default function App(): JSX.Element {
   /** Fork = local editable copy (optionally re-published later as fork_of). */
   const forkCloud = useCallback((d: Design) => {
     const now = new Date().toISOString();
-    const copy = saveLocalDesign({
+    let copy: LocalDesign;
+    try {
+      copy = saveLocalDesign({
       id: uid('d'), site: d.site, title: `${d.title} (fork)`,
       description: d.description, prompt: d.prompt, css: d.css, js: '',
       cloudId: null, beforeShot: d.before_url, afterShot: d.after_url,
-      createdAt: now, updatedAt: now,
-    });
+        createdAt: now, updatedAt: now,
+      });
+    } catch (e) {
+      flash('err', (e as Error).message);
+      return;
+    }
     refreshLocals();
     setEditing(copy);
     setTab('mine');
@@ -309,8 +320,8 @@ export default function App(): JSX.Element {
             updatedAt: new Date().toISOString(),
           });
         }
-      } catch {
-        flash('err', `Could not import ${f.name}`);
+      } catch (e) {
+        flash('err', `Could not import ${f.name}: ${(e as Error).message}`);
       }
     }
     refreshFiles();
@@ -319,12 +330,22 @@ export default function App(): JSX.Element {
   const renameFile = useCallback((f: LocalFile) => {
     const name = prompt('Rename file:', f.name)?.trim();
     if (!name) return;
-    saveLocalFile({ ...f, name: name.slice(0, 120) });
+    try {
+      saveLocalFile({ ...f, name: name.slice(0, 120) });
+    } catch (e) {
+      flash('err', (e as Error).message);
+      return;
+    }
     refreshFiles();
   }, [refreshFiles]);
 
   const duplicateFile = useCallback((f: LocalFile) => {
-    saveLocalFile({ ...f, id: uid('f'), name: `copy of ${f.name}`.slice(0, 120) });
+    try {
+      saveLocalFile({ ...f, id: uid('f'), name: `copy of ${f.name}`.slice(0, 120) });
+    } catch (e) {
+      flash('err', (e as Error).message);
+      return;
+    }
     refreshFiles();
   }, [refreshFiles]);
 
@@ -434,7 +455,12 @@ export default function App(): JSX.Element {
                     className="danger"
                     onClick={() => {
                       if (confirm(`Delete "${d.title}"?`)) {
-                        deleteLocalDesign(d.id);
+                        try {
+                          deleteLocalDesign(d.id);
+                        } catch (e) {
+                          flash('err', (e as Error).message);
+                          return;
+                        }
                         refreshLocals();
                       }
                     }}
@@ -541,7 +567,12 @@ export default function App(): JSX.Element {
                           className="ghost danger"
                           onClick={() => {
                             if (confirm(`Delete "${f.name}"?`)) {
-                              deleteLocalFile(f.id);
+                              try {
+                                deleteLocalFile(f.id);
+                              } catch (e) {
+                                flash('err', (e as Error).message);
+                                return;
+                              }
                               refreshFiles();
                             }
                           }}
@@ -573,7 +604,12 @@ export default function App(): JSX.Element {
               flash('err', 'Set a site (e.g. github.com) before saving.');
               return;
             }
-            saveLocalDesign(d);
+            try {
+              saveLocalDesign(d);
+            } catch (e) {
+              flash('err', (e as Error).message);
+              return;
+            }
             refreshLocals();
             setEditing(null);
             flash('ok', 'Saved locally.');

@@ -284,15 +284,39 @@ interface ApiKeyFieldProps {
   label: string;
   hasKey: boolean;
   saving: boolean;
-  onSave: (key: string) => void;
-  onClear: () => void;
+  onSave: (key: string) => void | Promise<void>;
+  onClear: () => void | Promise<void>;
 }
 
 export function ApiKeyField({ id, label, hasKey, saving, onSave, onClear }: ApiKeyFieldProps) {
   const [draft, setDraft] = useState('');
   const [revealed, setRevealed] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSave = async (): Promise<void> => {
+    const key = draft.trim();
+    if (!key) return;
+    setError(null);
+    try {
+      await onSave(key);
+      setDraft('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleClear = async (): Promise<void> => {
+    setError(null);
+    try {
+      await onClear();
+      setDraft('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
 
   return (
+    <span className="flex flex-col items-end gap-1">
     <span className="flex items-center gap-1.5">
       <span className={`h-2 w-2 rounded-full ${hasKey ? 'bg-emerald-400' : 'bg-zinc-600'}`} title={hasKey ? 'Key stored' : 'No key stored'} />
       <input
@@ -318,10 +342,7 @@ export function ApiKeyField({ id, label, hasKey, saving, onSave, onClear }: ApiK
       <button
         type="button"
         disabled={saving || draft.trim().length === 0}
-        onClick={() => {
-          onSave(draft.trim());
-          setDraft('');
-        }}
+        onClick={() => void handleSave()}
         className="rounded-md bg-violet-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-violet-500 disabled:opacity-40"
       >
         {saving ? '…' : 'Save'}
@@ -329,15 +350,18 @@ export function ApiKeyField({ id, label, hasKey, saving, onSave, onClear }: ApiK
       {hasKey && (
         <button
           type="button"
-          onClick={() => {
-            onClear();
-            setDraft('');
-          }}
+          onClick={() => void handleClear()}
           className="rounded-md px-2 py-1.5 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-red-400"
         >
           Remove
         </button>
       )}
+    </span>
+    {error && (
+      <span role="alert" className="text-xs text-red-300">
+        Could not save key: {error}
+      </span>
+    )}
     </span>
   );
 }

@@ -25,6 +25,7 @@ import {
   loadDraft,
   openOptionsPage,
   reportBroken,
+  type ReportOutcome,
   restoreVersion,
   saveDesign,
   saveDraft,
@@ -437,12 +438,19 @@ export function App() {
     );
   };
 
-  const handleReport = async (description: string): Promise<void> => {
+  const handleReport = async (description: string): Promise<ReportOutcome> => {
     if (!site || !tab) throw new Error('No site to report.');
-    await reportBroken({ site, url: tab.url, description });
+    return reportBroken({ site, url: tab.url, description });
   };
 
   const siteEnabled = siteState?.enabled ?? false;
+  const disabledReason = (() => {
+    if (generating || booting) return '';
+    if (prompt.trim().length < 3) return 'Describe the look first (a few words).';
+    if (siteState && !siteState.enabled) return 'This site is paused - turn it back on above to generate.';
+    if (mode === 'element' && target === null) return 'Pick an element on the page first.';
+    return '';
+  })();
   const canGenerate =
     site !== undefined &&
     siteEnabled &&
@@ -555,6 +563,7 @@ export function App() {
             />
             <GenerateBar
               canGenerate={canGenerate}
+              disabledReason={disabledReason}
               generating={generating}
               progress={genProgress}
               cancelling={cancelling}

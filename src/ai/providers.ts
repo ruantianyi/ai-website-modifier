@@ -652,8 +652,12 @@ async function chatApiError(provider: ProviderId, res: Response): Promise<Provid
   } catch {
     /* keep statusText */
   }
+  const hint =
+    res.status === 401
+      ? ' - this usually means the key is missing, wrong, or revoked: check or replace it in Settings > AI Model.'
+      : '';
   return new ProviderError(
-    `${PROVIDER_META[provider].label} error (${res.status}): ${detail}`,
+    `${PROVIDER_META[provider].label} error (${res.status}): ${detail}${hint}`,
     provider,
     res.status,
     res.status === 429 || res.status >= 500,

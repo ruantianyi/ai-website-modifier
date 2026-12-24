@@ -20,7 +20,7 @@
  *   AWM_SHARED_TOP      {site, limit} -> SharedDesign[] | {designs}
  *   AWM_SHARED_APPLY    {site, tabId, designId} -> void
  *   AWM_AUTH_STATUS     {} -> {signedIn, email?}
- *   AWM_REPORT          {site, url, description} -> void
+ *   AWM_REPORT          {site, url, description} -> HealOutcome {status, ...}
  * Responses may use the {ok:true,data} / {ok:false,error,code} envelope
  * or return the payload raw; both are accepted.
  *
@@ -375,6 +375,9 @@ export async function clearPendingTarget(): Promise<void> {
  * back from storage when the popup reopens.
  */
 export async function startElementPicker(tabId: number): Promise<void> {
+  // A new pick supersedes any stored target: if the user cancels this pick,
+  // reopening the popup must not resurrect the previous target.
+  await clearPendingTarget().catch(() => undefined);
   await tabsSend(tabId, { type: 'AWM_PICK_START', source: 'awm-popup' });
   globalThis.close();
 }
@@ -663,12 +666,21 @@ export async function getAuthStatus(): Promise<AuthStatus> {
   };
 }
 
+/** Heal outcome returned by the background for a breakage report. */
+export type ReportOutcomeStatus = 'skipped' | 'healthy' | 'proposed' | 'healed' | 'failed';
+
+export interface ReportOutcome {
+  status: ReportOutcomeStatus;
+}
+
 export async function reportBroken(input: {
   site: string;
   url: string;
   description: string;
-}): Promise<void> {
-  await runtimeCall('AWM_REPORT', { ...input }, 15000);
+}): Promise<ReportOutcome> {
+  const data = await runtimeCall<ReportOutcome>('AWM_REPORT', { ...input }, 15000);
+  if (data && typeof data === 'object' && typeof data.status === 'string') return data;
+  return { status: 'healed' };
 }
 
 export function openOptionsPage(): void {

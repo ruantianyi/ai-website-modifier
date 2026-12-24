@@ -30,6 +30,7 @@ export function SharedDesigns({
       <h2 className="text-xs font-semibold uppercase tracking-wide text-zinc-400">
         Popular for this site
       </h2>
+      <p className="mt-0.5 text-[11px] text-zinc-500">Applies immediately to this site.</p>
       {loading ? (
         <p className="mt-1 text-xs text-zinc-500">Loading shared designs…</p>
       ) : failed ? (
@@ -71,7 +72,7 @@ export function SharedDesigns({
                   title={`Apply "${design.title}" to this site`}
                   className="mt-1.5 w-full rounded-md bg-zinc-800 px-2 py-1 text-[11px] font-semibold text-violet-200 hover:bg-violet-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {applying ? 'Applying…' : 'Apply this design'}
+                  {applying ? 'Applying…' : 'Apply now'}
                 </button>
               </li>
             );

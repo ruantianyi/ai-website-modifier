@@ -56,7 +56,12 @@ export class ElementPicker {
   private readonly onClick = (event: MouseEvent): void => this.handleClick(event);
   private readonly onKey = (event: KeyboardEvent): void => this.handleKey(event);
   private readonly onMenu = (event: MouseEvent): void => this.handleMenu(event);
-  private readonly onScroll = (): void => this.hideBox();
+  private readonly onScroll = (): void => {
+    // A scroll moves every element: drop the hovered target so a later click
+    // resolves the live event target instead of a stale element.
+    this.current = null;
+    this.hideBox();
+  };
 
   constructor(private readonly callbacks: PickerCallbacks) {}
 
@@ -100,6 +105,9 @@ export class ElementPicker {
     if (!this.running) return;
     this.stop();
     this.callbacks.onCancel();
+    // Tell the background to drop any stored pending target, so reopening
+    // the popup does not resurrect a target the user just cancelled.
+    sendToBackground({ type: 'AWM_PICK_CANCELLED', url: window.location.href }).catch(() => undefined);
   }
 
   private ensureOverlay(): void {
@@ -110,6 +118,10 @@ export class ElementPicker {
     this.label = document.createElement('div');
     this.label.id = LABEL_ID;
     this.label.setAttribute('data-awm', 'picker-label');
+    this.label.textContent = 'Click an element to pick it - Esc or right-click to cancel';
+    this.label.style.display = 'block';
+    this.label.style.left = '12px';
+    this.label.style.top = '12px';
     document.documentElement.appendChild(this.label);
   }
 

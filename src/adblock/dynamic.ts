@@ -12,7 +12,14 @@
 import { getAdblockSettings, type AdblockMode } from './modes';
 import { domainOf, normalizeDomain } from '../storage/keys';
 
-export const STATIC_RULESET_ID = 'restyle_blocklist';
+/** Static ruleset ids declared in both manifests' `rule_resources`. */
+export const STATIC_RULESET_IDS = [
+  'restyle_blocklist_light',
+  'restyle_blocklist_aggressive',
+  'restyle_blocklist_trackers',
+] as const;
+/** Default (light) static ruleset, enabled in the manifest. */
+export const STATIC_RULESET_ID = STATIC_RULESET_IDS[0];
 export const DYNAMIC_ALLOW_RULE_ID_START = 100000;
 
 /* ------------------------- structural DNR types --------------------- */
@@ -82,18 +89,22 @@ export async function applyMode(mode?: AdblockMode): Promise<void> {
   if (m === 'off') {
     const existing = await api.getDynamicRules();
     await api.updateDynamicRules({ removeRuleIds: existing.map((r) => r.id) });
-    await api.updateEnabledRulesets({ disableRulesetIds: [STATIC_RULESET_ID] });
+    await api.updateEnabledRulesets({ disableRulesetIds: [...STATIC_RULESET_IDS] });
     return;
   }
-  await api.updateEnabledRulesets({ enableRulesetIds: [STATIC_RULESET_ID] });
+  // Modes switch rather than stack (aggressive is a superset of light);
+  // the trackers ruleset is owned by the bridge layer and left alone here.
+  const enable = m === 'aggressive' ? STATIC_RULESET_IDS[1] : STATIC_RULESET_IDS[0];
+  const disable = m === 'aggressive' ? STATIC_RULESET_IDS[0] : STATIC_RULESET_IDS[1];
+  await api.updateEnabledRulesets({ enableRulesetIds: [enable], disableRulesetIds: [disable] });
 }
 
-/** 1-click disable: clears ALL dynamic rules and disables the blocklist. */
+/** 1-click disable: clears ALL dynamic rules and disables every ruleset. */
 export async function emergencyDisable(): Promise<{ removedDynamic: number }> {
   const api = await dnr();
   const existing = await api.getDynamicRules();
   await api.updateDynamicRules({ removeRuleIds: existing.map((r) => r.id) });
-  await api.updateEnabledRulesets({ disableRulesetIds: [STATIC_RULESET_ID] });
+  await api.updateEnabledRulesets({ disableRulesetIds: [...STATIC_RULESET_IDS] });
   return { removedDynamic: existing.length };
 }
 

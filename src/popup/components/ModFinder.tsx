@@ -172,6 +172,8 @@ export function ModFinder({ site, onApply }: ModFinderProps) {
       )}
 
       {results.length > 0 && (
+        <>
+        <p className="text-[11px] text-zinc-500">Apply previews the design - press Save in the main panel to keep it.</p>
         <ul className="space-y-2">
           {results.map((mod) => (
             <li key={mod.id} className="rounded-lg border border-zinc-700/60 bg-zinc-900 p-2">
@@ -205,7 +207,7 @@ export function ModFinder({ site, onApply }: ModFinderProps) {
                     disabled={applyingId === mod.id}
                     className="rounded-md bg-violet-600 px-2 py-1 text-xs font-semibold text-white hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-40"
                   >
-                    {applyingId === mod.id ? 'Applying…' : appliedId === mod.id ? 'Applied' : 'Apply'}
+                    {applyingId === mod.id ? 'Applying…' : appliedId === mod.id ? 'Previewing - Save to keep it' : 'Apply'}
                   </button>
                 </div>
               </div>
@@ -217,6 +219,7 @@ export function ModFinder({ site, onApply }: ModFinderProps) {
             </li>
           ))}
         </ul>
+        </>
       )}
     </section>
   );

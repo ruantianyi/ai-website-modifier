@@ -1254,6 +1254,10 @@ async function routeMessage(message: unknown, sender: MessageSender): Promise<un
       });
       return { stored: true };
     }
+    case 'AWM_PICK_CANCELLED': {
+      await store.remove('awm_pending_target');
+      return { cleared: true };
+    }
     case 'AWM_HEAL_REPORT':
       await handleHealReport(String(msg.url ?? ''), msg.outcomes);
       return { received: true };
@@ -1668,6 +1672,7 @@ function init(): void {
           const pageUrl = tab.url;
           if (info.menuItemId === MENU_PICK) {
             try {
+              await store.remove('awm_pending_target');
               await ensureContentScript(tabId);
               await tabsSend(tabId, { type: 'AWM_PICK_START' });
             } catch {

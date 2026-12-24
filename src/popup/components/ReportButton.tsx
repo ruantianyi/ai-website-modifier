@@ -1,9 +1,10 @@
 import { useState } from 'react';
+import type { ReportOutcome } from '../api';
 
 interface ReportButtonProps {
   site: string | undefined;
   disabled: boolean;
-  onReport: (description: string) => Promise<void>;
+  onReport: (description: string) => Promise<ReportOutcome | void>;
 }
 
 const MAX_DESCRIPTION_LENGTH = 500;
@@ -13,7 +14,7 @@ export function ReportButton({ site, disabled, onReport }: ReportButtonProps) {
   const [description, setDescription] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [sent, setSent] = useState(false);
+  const [sentMessage, setSentMessage] = useState<string | null>(null);
 
   const close = (): void => {
     setOpen(false);
@@ -30,8 +31,19 @@ export function ReportButton({ site, disabled, onReport }: ReportButtonProps) {
     setSending(true);
     setError(null);
     try {
-      await onReport(trimmed);
-      setSent(true);
+      const outcome = await onReport(trimmed);
+      const status = outcome?.status;
+      if (status === 'proposed') {
+        setSentMessage('Report sent - approve the fix in Settings > Auto-Heal.');
+      } else if (status === 'skipped') {
+        setSentMessage(
+          'Report noted - auto-heal is off, so nothing was changed. Turn it on in Settings > Auto-Heal.',
+        );
+      } else if (status === 'failed') {
+        setSentMessage('Report sent, but the automatic fix failed.');
+      } else {
+        setSentMessage('Thanks — the breakage report was sent.');
+      }
       setOpen(false);
       setDescription('');
     } catch (err) {
@@ -41,11 +53,11 @@ export function ReportButton({ site, disabled, onReport }: ReportButtonProps) {
     }
   };
 
-  if (sent) {
+  if (sentMessage) {
     return (
       <p className="text-[11px] text-emerald-300">
-        Thanks — the breakage report was sent.
-        <button type="button" onClick={() => setSent(false)} className="ml-1 underline hover:text-emerald-200">
+        {sentMessage}
+        <button type="button" onClick={() => setSentMessage(null)} className="ml-1 underline hover:text-emerald-200">
           Report another
         </button>
       </p>

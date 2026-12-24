@@ -18,6 +18,7 @@ export {
 export type { AdblockMode, AdblockSettings } from './modes';
 export {
   STATIC_RULESET_ID,
+  STATIC_RULESET_IDS,
   DYNAMIC_ALLOW_RULE_ID_START,
   applyMode,
   emergencyDisable,

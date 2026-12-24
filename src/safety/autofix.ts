@@ -410,6 +410,12 @@ export async function applyAutofixPlan(
 ): Promise<AppliedAutofix[]> {
   const results: AppliedAutofix[] = [];
   const mutating = plan.actions.filter((a) => a.type !== 'report-only');
+  // Versions that existed before this call: a restore-version action must
+  // target one of these, never the "Before safety autofix" snapshot pushed
+  // below (that snapshot is the broken state being repaired).
+  const preExistingVersionIds = new Set(
+    mutating.length > 0 ? (await deps.listVersions(domainOrUrl)).map((v) => v.id) : [],
+  );
 
   if (mutating.length > 0) {
     try {
@@ -475,11 +481,18 @@ export async function applyAutofixPlan(
     }
     // restore-version
     const versions = await deps.listVersions(domainOrUrl);
-    if (versions.length === 0) {
-      results.push({ action, ok: false, detail: 'No saved versions to restore; resolve findings manually.' });
+    const target = versions.find((v) => preExistingVersionIds.has(v.id));
+    if (!target) {
+      results.push({
+        action,
+        ok: false,
+        detail:
+          versions.length === 0
+            ? 'No saved versions to restore; resolve findings manually.'
+            : 'No earlier saved version to restore (only the pre-autofix snapshot exists); resolve findings manually.',
+      });
       continue;
     }
-    const target = versions[0];
     await deps.restoreVersion(domainOrUrl, target.id);
     action.versionId = target.id;
     results.push({ action, ok: true, detail: `Restored version "${target.label}".` });

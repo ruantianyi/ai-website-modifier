@@ -207,6 +207,32 @@ describe('applyAutofixPlan', () => {
     expect(restored[0].action.versionId).toBeTruthy();
   });
 
+  it('restore-version restores the pre-existing version, not the just-pushed broken snapshot', async () => {
+    const domain = 'autofix-apply-restore.example.com';
+    const rule = await upsertRule(domain, { name: 'theme', css: '.good { color: green; }' });
+    const { pushVersion } = await import('../src/storage/versions.js');
+    const good = await pushVersion(domain, 'Good version', 'manual');
+    await upsertRule(domain, {
+      id: rule.id,
+      name: 'theme',
+      css: '.good { display: none; } .broken { color: red; }',
+    });
+
+    const plan = planAutofix([], await loadDomainRules(domain), `https://${domain}/`);
+    plan.actions.push({
+      type: 'restore-version',
+      findingRuleIds: ['auth-hidden'],
+      findingSelectors: ['.good'],
+      reason: 'manual restore test',
+    });
+    const results = await applyAutofixPlan(domain, plan);
+    expect(results[0].ok).toBe(true);
+    expect(results[0].action.versionId).toBe(good.id);
+    const rules = await listRules(domain);
+    expect(rules[0].css).toContain('color: green');
+    expect(rules[0].css).not.toContain('.broken');
+  });
+
   it('leaves storage untouched when the safety snapshot fails', async () => {
     const domain = 'autofix-apply-abort.example.com';
     const rule = await upsertRule(domain, { name: 'r', css: '#login-form { display: none; }' });

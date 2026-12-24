@@ -236,3 +236,43 @@ describe('settings wiring', () => {
     expect(merged.aiModel.customEndpoints).toEqual([]);
   });
 });
+
+describe('auth error guidance', () => {
+  it('points 401 failures at Settings > AI Model', async () => {
+    await setApiKey('openai', 'bad-key');
+    vi.stubGlobal(
+      'fetch',
+      (async () => ({
+        ok: false,
+        status: 401,
+        statusText: 'Unauthorized',
+        json: async () => ({ error: { message: 'Incorrect API key provided' } }),
+      })) as unknown as typeof fetch,
+    );
+    await expect(generateWithProvider('openai', [{ role: 'user', content: 'hi' }])).rejects.toThrow(
+      /Settings > AI Model/,
+    );
+  });
+
+  it('leaves non-401 errors without key guidance', async () => {
+    await setApiKey('openai', 'k');
+    vi.stubGlobal(
+      'fetch',
+      (async () => ({
+        ok: false,
+        status: 429,
+        statusText: 'Too Many Requests',
+        json: async () => ({ error: { message: 'Rate limit reached' } }),
+      })) as unknown as typeof fetch,
+    );
+    let message = '';
+    try {
+      await generateWithProvider('openai', [{ role: 'user', content: 'hi' }]);
+      expect.unreachable('expected a 429 ProviderError');
+    } catch (e) {
+      message = e instanceof Error ? e.message : String(e);
+    }
+    expect(message).toContain('429');
+    expect(message).not.toContain('Settings > AI Model');
+  });
+});

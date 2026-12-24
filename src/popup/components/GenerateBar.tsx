@@ -5,6 +5,7 @@ export interface GenerateProgress {
 
 interface GenerateBarProps {
   canGenerate: boolean;
+  disabledReason?: string;
   generating: boolean;
   progress: GenerateProgress | null;
   cancelling: boolean;
@@ -31,6 +32,7 @@ function friendlyStatus(status: string): string {
 
 export function GenerateBar({
   canGenerate,
+  disabledReason,
   generating,
   progress,
   cancelling,
@@ -64,6 +66,11 @@ export function GenerateBar({
       >
         {generating ? 'Generating…' : 'Generate'}
       </button>
+      {!canGenerate && !generating && disabledReason && (
+        <p role="status" className="text-[11px] text-zinc-500">
+          {disabledReason}
+        </p>
+      )}
       {generating && (
         <div className="rounded-lg bg-zinc-900 px-2.5 py-2 ring-1 ring-zinc-700">
           <div className="flex items-center justify-between gap-2">

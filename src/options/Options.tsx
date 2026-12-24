@@ -53,7 +53,7 @@ function SaveBadge({ state }: { state: SaveState }) {
 
 export function Options() {
   const { settings, saveState, update, replace } = useSettings();
-  const [active, setActive] = useState<NavId>('auto-heal');
+  const [active, setActive] = useState<NavId>('ai-model');
   const [shortcut, setShortcut] = useState<string | null>(null);
 
   useEffect(() => {

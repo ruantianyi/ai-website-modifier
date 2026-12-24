@@ -16,7 +16,7 @@
 
 import { store } from '../storage/store';
 import { pushVersion } from '../storage/versions';
-import { loadDomainRules, resolveCss, upsertRule } from '../storage/rules';
+import { deleteRule, loadDomainRules, resolveCss, upsertRule } from '../storage/rules';
 import { K, domainOf } from '../storage/keys';
 import {
   getHealSettings,
@@ -180,7 +180,12 @@ async function healBroken(
       mismatchedSelectors: check.mismatchedSelectors,
       note,
     });
-    // 3. Store as the domain-wide rule revision.
+    // 3. Replace the domain's rules with the fresh revision. The old rules
+    // were just backed up to version history, so removing them is undoable;
+    // appending instead would leave the broken selectors injecting forever.
+    for (const rule of domainRules.rules) {
+      await deleteRule(domain, rule.id);
+    }
     await upsertRule(domain, {
       name: fresh.label || 'Auto-healed style',
       pathPattern: '*',

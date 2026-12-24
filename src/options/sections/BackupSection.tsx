@@ -1,7 +1,7 @@
 ﻿import { useRef, useState } from 'react';
 import { DEFAULT_SETTINGS, ReStyleSettings, mergeSettings } from '../../shared/settings';
 import { Section, SettingRow } from '../components/Section';
-import { ActionButton, NumberField, Toggle } from '../components/controls';
+import { ActionButton, Toggle } from '../components/controls';
 import { PROVIDER_IDS, getApiKey, setApiKey, type ProviderId } from '../../ai/providers';
 import { listSavedStyles, saveStyle } from '../../shared/messaging';
 
@@ -122,29 +122,6 @@ export function BackupSection({ settings, update, replace }: Props) {
       title="Backup"
       description="Export everything to a file you own, and restore it any time."
     >
-      <SettingRow
-        label="Automatic backups"
-        hint="The background service keeps a recent local backup for one-click restore."
-        htmlFor="bk-auto"
-        control={
-          <Toggle id="bk-auto" label="Automatic backups" checked={s.autoBackup} onChange={(v) => update('backup', { autoBackup: v })} />
-        }
-      />
-      <SettingRow
-        label="Backup every"
-        hint="Days between automatic backups."
-        htmlFor="bk-interval"
-        control={
-          <NumberField
-            id="bk-interval"
-            label="Backup interval in days"
-            value={s.backupIntervalDays}
-            min={1}
-            max={90}
-            onChange={(v) => update('backup', { backupIntervalDays: v })}
-          />
-        }
-      />
       <SettingRow
         label="Include API keys in exports"
         hint="Convenient but sensitive — only enable for backups you store securely."

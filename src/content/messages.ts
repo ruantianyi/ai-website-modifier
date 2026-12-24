@@ -42,6 +42,7 @@ export interface ProbeOutcomePayload {
 export type AwmOutbound =
   | { type: 'AWM_CAPTURE_SCREENSHOT'; format: 'png' | 'jpeg'; quality: number }
   | { type: 'AWM_PICKED'; result: PickedElementPayload }
+  | { type: 'AWM_PICK_CANCELLED'; url: string }
   | { type: 'AWM_HEAL_REPORT'; url: string; outcomes: ProbeOutcomePayload[] }
   | { type: 'AWM_CONTENT_ERROR'; where: string; message: string };
 

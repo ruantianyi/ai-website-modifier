@@ -319,23 +319,35 @@ export function AIModelSection() {
                   </div>
                 </div>
                 {needsKey ? (
-                  <ApiKeyField
-                    label={`${meta.label} API key`}
-                    hasKey={keyState[id] ?? false}
-                    saving={savingKey === id}
-                    onSave={(key) => {
-                      setSavingKey(id);
-                      void setApiKey(id, key)
-                        .then(() => refreshKey(id))
-                        .finally(() => setSavingKey(null));
-                    }}
-                    onClear={() => {
-                      setSavingKey(id);
-                      void setApiKey(id, '')
-                        .then(() => refreshKey(id))
-                        .finally(() => setSavingKey(null));
-                    }}
-                  />
+                  <span className="flex flex-col items-end gap-1">
+                    <ApiKeyField
+                      label={`${meta.label} API key`}
+                      hasKey={keyState[id] ?? false}
+                      saving={savingKey === id}
+                      onSave={(key) => {
+                        setSavingKey(id);
+                        return setApiKey(id, key)
+                          .then(() => refreshKey(id))
+                          .finally(() => setSavingKey(null));
+                      }}
+                      onClear={() => {
+                        setSavingKey(id);
+                        return setApiKey(id, '')
+                          .then(() => refreshKey(id))
+                          .finally(() => setSavingKey(null));
+                      }}
+                    />
+                    {meta.keyUrl && (
+                      <a
+                        href={meta.keyUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[11px] text-violet-300 hover:text-violet-200 hover:underline"
+                      >
+                        Get a key
+                      </a>
+                    )}
+                  </span>
                 ) : (
                   <span className="text-xs text-zinc-500">Runs locally — no API key required.</span>
                 )}
@@ -555,13 +567,13 @@ export function AIModelSection() {
                     saving={savingKey === `custom:${e.id}`}
                     onSave={(key) => {
                       setSavingKey(`custom:${e.id}`);
-                      void setCustomEndpointKey(e.id, key)
+                      return setCustomEndpointKey(e.id, key)
                         .then(() => refreshCustomKey(e.id))
                         .finally(() => setSavingKey(null));
                     }}
                     onClear={() => {
                       setSavingKey(`custom:${e.id}`);
-                      void setCustomEndpointKey(e.id, '')
+                      return setCustomEndpointKey(e.id, '')
                         .then(() => refreshCustomKey(e.id))
                         .finally(() => setSavingKey(null));
                     }}
