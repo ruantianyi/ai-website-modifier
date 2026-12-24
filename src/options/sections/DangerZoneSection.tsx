@@ -84,7 +84,7 @@ export function DangerZoneSection({ replace }: Props) {
         <div className="flex items-center justify-between gap-4 rounded-lg border border-zinc-800 p-3">
           <div>
             <p className="text-sm font-medium text-zinc-200">Remove all API keys</p>
-            <p className="text-xs text-zinc-500">Signs AI Website Modifier out of every cloud provider on this device.</p>
+            <p className="text-xs text-zinc-300">Signs AI Website Modifier out of every cloud provider on this device.</p>
           </div>
           <ActionButton variant="danger" disabled={busy} onClick={() => setPending('keys')}>
             Remove keys…
@@ -93,7 +93,7 @@ export function DangerZoneSection({ replace }: Props) {
         <div className="flex items-center justify-between gap-4 rounded-lg border border-zinc-800 p-3">
           <div>
             <p className="text-sm font-medium text-zinc-200">Reset settings to defaults</p>
-            <p className="text-xs text-zinc-500">Keys and saved styles are kept; every setting returns to default.</p>
+            <p className="text-xs text-zinc-300">Keys and saved styles are kept; every setting returns to default.</p>
           </div>
           <ActionButton variant="danger" disabled={busy} onClick={() => setPending('settings')}>
             Reset settings…
@@ -102,7 +102,7 @@ export function DangerZoneSection({ replace }: Props) {
         <div className="flex items-center justify-between gap-4 rounded-lg border border-red-500/40 bg-red-500/5 p-3">
           <div>
             <p className="text-sm font-medium text-red-200">Erase all AI Website Modifier data</p>
-            <p className="text-xs text-zinc-500">Wipes settings, keys, styles, history, and caches in this browser.</p>
+            <p className="text-xs text-zinc-300">Wipes settings, keys, styles, history, and caches in this browser.</p>
           </div>
           <ActionButton variant="danger" disabled={busy} onClick={() => setPending('all')}>
             Erase everything…

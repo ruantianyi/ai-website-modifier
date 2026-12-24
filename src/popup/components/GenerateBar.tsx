@@ -62,12 +62,12 @@ export function GenerateBar({
             ? 'Generating…'
             : 'Generate a new design from your prompt (auto-previews on the page)'
         }
-        className="w-full rounded-lg bg-violet-600 px-3 py-2 text-sm font-semibold text-white shadow hover:bg-violet-500 focus:outline-none disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-500"
+        className="w-full rounded-lg bg-violet-600 px-3 py-2 text-sm font-semibold text-white shadow hover:bg-violet-500 focus:outline-none disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-300"
       >
         {generating ? 'Generating…' : 'Generate'}
       </button>
       {!canGenerate && !generating && disabledReason && (
-        <p role="status" className="text-[11px] text-zinc-500">
+        <p role="status" className="text-xs text-zinc-300">
           {disabledReason}
         </p>
       )}
@@ -77,7 +77,7 @@ export function GenerateBar({
             <p className="truncate text-xs text-zinc-300" role="status">
               {progress ? friendlyStatus(progress.status) : 'Starting…'}
             </p>
-            <span className="shrink-0 font-mono text-[11px] text-zinc-400">
+            <span className="shrink-0 font-mono text-xs text-zinc-400">
               {progress ? `${progress.percent}%` : '…'}
             </span>
           </div>
@@ -139,7 +139,7 @@ export function GenerateBar({
           onClick={onSave}
           disabled={!hasResult || saving}
           title={hasResult ? 'Save this design so it applies on every visit' : 'Generate a design first'}
-          className="flex-1 rounded-lg bg-emerald-600 px-2 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 focus:outline-none disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-500"
+          className="flex-1 rounded-lg bg-emerald-600 px-2 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 focus:outline-none disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-300"
         >
           {saving ? 'Saving…' : 'Save'}
         </button>

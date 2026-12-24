@@ -35,7 +35,7 @@ export function SettingRow({ label, hint, control, htmlFor }: RowProps) {
         <label htmlFor={htmlFor} className="block text-sm font-medium text-zinc-200">
           {label}
         </label>
-        {hint && <p className="mt-0.5 text-xs text-zinc-500">{hint}</p>}
+        {hint && <p className="mt-0.5 text-xs text-zinc-300">{hint}</p>}
       </div>
       <div className="shrink-0">{control}</div>
     </div>

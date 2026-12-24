@@ -24,6 +24,11 @@ html[data-density='compact'] section[id^='section-'] > div:last-child {
   padding-bottom: 0.75rem;
 }
 
+:focus-visible {
+  outline: 2px solid #8b5cf6;
+  outline-offset: 1px;
+}
+
 ::-webkit-scrollbar {
   width: 10px;
 }

@@ -55,7 +55,7 @@ export function ReportButton({ site, disabled, onReport }: ReportButtonProps) {
 
   if (sentMessage) {
     return (
-      <p className="text-[11px] text-emerald-300">
+      <p className="text-xs text-emerald-300">
         {sentMessage}
         <button type="button" onClick={() => setSentMessage(null)} className="ml-1 underline hover:text-emerald-200">
           Report another
@@ -71,7 +71,7 @@ export function ReportButton({ site, disabled, onReport }: ReportButtonProps) {
         disabled={disabled}
         onClick={() => setOpen(true)}
         title={site ? `Report that ${site} looks broken` : 'Open a website to report a problem'}
-        className="rounded-md px-1.5 py-1 text-[11px] font-medium text-zinc-500 hover:bg-zinc-800 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
+        className="rounded-md px-1.5 py-1 text-xs font-medium text-zinc-300 hover:bg-zinc-800 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
       >
         Report broken
       </button>
@@ -90,10 +90,10 @@ export function ReportButton({ site, disabled, onReport }: ReportButtonProps) {
         onChange={(event) => setDescription(event.target.value.slice(0, MAX_DESCRIPTION_LENGTH))}
         rows={2}
         placeholder="The checkout button disappeared after applying…"
-        className="mt-1 w-full rounded-md border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500 focus:outline-none"
+        className="mt-1 w-full rounded-md border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-amber-500 focus:outline-none"
       />
       {error && (
-        <p role="alert" className="mt-0.5 text-[11px] text-red-300">
+        <p role="alert" className="mt-0.5 text-xs text-red-300">
           {error}
         </p>
       )}
@@ -102,7 +102,7 @@ export function ReportButton({ site, disabled, onReport }: ReportButtonProps) {
           type="button"
           onClick={() => void send()}
           disabled={sending}
-          className="rounded-md bg-amber-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-amber-500 disabled:opacity-60"
+          className="rounded-md bg-amber-600 px-2 py-1 text-xs font-semibold text-white hover:bg-amber-500 disabled:opacity-60"
         >
           {sending ? 'Sending…' : 'Send report'}
         </button>
@@ -110,7 +110,7 @@ export function ReportButton({ site, disabled, onReport }: ReportButtonProps) {
           type="button"
           onClick={close}
           disabled={sending}
-          className="rounded-md bg-zinc-800 px-2 py-1 text-[11px] font-medium text-zinc-300 hover:bg-zinc-700 disabled:opacity-60"
+          className="rounded-md bg-zinc-800 px-2 py-1 text-xs font-medium text-zinc-300 hover:bg-zinc-700 disabled:opacity-60"
         >
           Cancel
         </button>

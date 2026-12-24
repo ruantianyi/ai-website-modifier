@@ -683,6 +683,33 @@ export async function reportBroken(input: {
   return { status: 'healed' };
 }
 
+/** Open the options page scrolled to a section (e.g. '#ai-model'). */
+export function openOptionsAt(hash: string): void {
+  const { chromeApi, browserApi } = extApis();
+  try {
+    const getURL =
+      typeof chromeApi?.runtime?.getURL === 'function'
+        ? (p: string) => chromeApi.runtime.getURL(p) as string
+        : typeof browserApi?.runtime?.getURL === 'function'
+          ? (p: string) => browserApi.runtime.getURL(p) as string
+          : null;
+    if (getURL) {
+      const url = getURL(`options.html${hash}`);
+      if (browserApi?.tabs?.create) {
+        void browserApi.tabs.create({ url });
+        return;
+      }
+      if (typeof chromeApi?.tabs?.create === 'function') {
+        chromeApi.tabs.create({ url });
+        return;
+      }
+    }
+  } catch {
+    /* fall through to openOptionsPage */
+  }
+  openOptionsPage();
+}
+
 export function openOptionsPage(): void {
   const { chromeApi, browserApi } = extApis();
   try {

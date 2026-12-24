@@ -85,11 +85,11 @@ export function Options() {
             </span>
             <div>
               <h1 className="text-base font-bold leading-tight">AI Website Modifier — Settings</h1>
-              <p className="text-[11px] leading-tight text-zinc-500">v{getExtensionVersion()}</p>
+              <p className="text-[11px] leading-tight text-zinc-300">v{getExtensionVersion()}</p>
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <span className="hidden text-[11px] text-zinc-500 sm:block">
+            <span className="hidden text-[11px] text-zinc-300 sm:block">
               {shortcut ? (
                 <>Popup shortcut: <kbd className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-zinc-300">{shortcut}</kbd></>
               ) : (
@@ -154,7 +154,7 @@ export function Options() {
           <PerSiteSection settings={settings} update={update} />
           <BackupSection settings={settings} update={update} replace={replace} />
           <DangerZoneSection replace={replace} />
-          <footer className="pb-8 pt-2 text-center text-xs text-zinc-600">
+          <footer className="pb-8 pt-2 text-center text-xs text-zinc-400">
             AI Website Modifier — restyle any website with AI. Local-first: your data stays in this browser unless you
             sign in to share.
           </footer>

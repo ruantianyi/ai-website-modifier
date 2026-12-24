@@ -140,7 +140,7 @@ export function RadioGroup<T extends string>({
               <span className={`block text-sm font-medium ${selected ? 'text-violet-200' : 'text-zinc-200'}`}>
                 {o.label}
               </span>
-              {o.hint && <span className="mt-0.5 block text-xs text-zinc-500">{o.hint}</span>}
+              {o.hint && <span className="mt-0.5 block text-xs text-zinc-300">{o.hint}</span>}
             </button>
           );
         })}
@@ -223,7 +223,7 @@ export function TextField({ id, value, onChange, placeholder, label, type = 'tex
       maxLength={maxLength}
       onChange={(e) => onChange(maxLength ? e.target.value.slice(0, maxLength) : e.target.value)}
       placeholder={placeholder}
-      className={`w-64 rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-violet-500 focus:outline-none ${
+      className={`w-64 rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-sm text-zinc-100 placeholder:text-zinc-400 focus:border-violet-500 focus:outline-none ${
         mono ? 'font-mono' : ''
       }`}
     />
@@ -328,7 +328,7 @@ export function ApiKeyField({ id, label, hasKey, saving, onSave, onClear }: ApiK
         placeholder={hasKey ? '•••••••• (stored)' : 'Paste API key…'}
         autoComplete="off"
         spellCheck={false}
-        className="w-52 rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-violet-500 focus:outline-none"
+        className="w-52 rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-violet-500 focus:outline-none"
       />
       <button
         type="button"
@@ -375,12 +375,12 @@ interface StoreStatusLineProps {
 
 /** Footer line for the self-contained sections bound to chrome.storage.local. */
 export function StoreStatusLine({ status, savedLabel = 'Saved to this browser' }: StoreStatusLineProps) {
-  if (status === 'loading') return <p className="text-xs text-zinc-500">Loading…</p>;
+  if (status === 'loading') return <p className="text-xs text-zinc-300">Loading…</p>;
   if (status === 'saving') return <p className="text-xs text-amber-300">Saving…</p>;
   if (status === 'error') {
     return <p className="text-xs text-red-300">Could not load or save these settings. Reload the page to retry.</p>;
   }
-  return <p className="text-xs text-zinc-600">✓ {savedLabel}</p>;
+  return <p className="text-xs text-zinc-400">✓ {savedLabel}</p>;
 }
 
 /* ---------- Buttons ---------- */

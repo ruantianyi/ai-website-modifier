@@ -1585,6 +1585,19 @@ function init(): void {
 
   setRegenerateHandler(healRegenerate);
 
+  // Side panel (Chrome): action clicks open the panel instead of a popup.
+  // Guarded — never throws on Firefox or unsupported Chromium builds.
+  try {
+    const setBehavior = chromeApi?.sidePanel?.setPanelBehavior;
+    if (typeof setBehavior === 'function') {
+      void Promise.resolve(
+        setBehavior.call(chromeApi.sidePanel, { openPanelOnActionClick: true }),
+      ).catch(() => undefined);
+    }
+  } catch {
+    /* sidePanel API unavailable — popup/action default still applies */
+  }
+
   const startupSync = (): void => {
     void syncAdblockFromSettings().catch(() => undefined);
     void syncProviderEndpoints().catch(() => undefined);

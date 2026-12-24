@@ -300,6 +300,16 @@ if (manifest) {
   checkBuiltJs(manifest);
 }
 checkPopupOptions();
+if (browser === 'chrome') {
+  const sidepanel = path.join(dir, 'sidepanel.html');
+  if (!fs.existsSync(sidepanel)) {
+    fail('sidepanel build output', `no sidepanel.html in ${path.relative(root, dir)}`);
+  } else if (fs.statSync(sidepanel).size === 0) {
+    fail('sidepanel build output', `${path.relative(root, sidepanel)} is empty`);
+  } else {
+    pass(`sidepanel built (${path.relative(root, sidepanel)})`);
+  }
+}
 checkRulesets();
 console.log(`smoke: ${failures} failure(s), ${warnings} warning(s)`);
 process.exit(failures === 0 ? 0 : 1);

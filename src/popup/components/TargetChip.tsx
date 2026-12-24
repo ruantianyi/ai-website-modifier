@@ -32,7 +32,7 @@ export function TargetChip({ target, picking, disabled, onPick, onClear }: Targe
         <p className="truncate text-xs font-medium text-zinc-100" title={target.label}>
           {target.label}
         </p>
-        <code className="block truncate font-mono text-[11px] text-violet-300/90" title={target.selector}>
+        <code className="block truncate font-mono text-xs text-violet-300/90" title={target.selector}>
           {target.selector}
         </code>
       </div>
@@ -41,7 +41,7 @@ export function TargetChip({ target, picking, disabled, onPick, onClear }: Targe
         onClick={onPick}
         disabled={disabled || picking}
         title="Pick a different element"
-        className="rounded-md px-1.5 py-1 text-[11px] font-medium text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-50"
+        className="rounded-md px-1.5 py-1 text-xs font-medium text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-50"
       >
         Re-pick
       </button>
@@ -51,7 +51,7 @@ export function TargetChip({ target, picking, disabled, onPick, onClear }: Targe
         disabled={disabled}
         aria-label="Clear selected element"
         title="Clear selected element"
-        className="rounded-md px-1.5 py-1 text-xs text-zinc-500 hover:bg-zinc-800 hover:text-red-300 disabled:opacity-50"
+        className="rounded-md px-1.5 py-1 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-red-300 disabled:opacity-50"
       >
         ✕
       </button>

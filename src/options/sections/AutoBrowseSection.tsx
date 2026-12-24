@@ -231,7 +231,7 @@ export function AutoBrowseSection() {
           {state && state.steps > 0 ? ` · step ${state.steps}` : ''}
         </p>
         {state?.currentUrl && (
-          <p className="mt-0.5 truncate font-mono text-[11px] text-zinc-500" title={state.currentUrl}>
+          <p className="mt-0.5 truncate font-mono text-[11px] text-zinc-300" title={state.currentUrl}>
             {state.currentUrl}
           </p>
         )}
@@ -243,7 +243,7 @@ export function AutoBrowseSection() {
               .reverse()
               .map((e, i) => (
                 <li key={`${e.at}-${i}`}>
-                  <span className="text-zinc-600">
+                  <span className="text-zinc-400">
                     {new Date(e.at).toLocaleTimeString()} [{e.kind}]
                   </span>{' '}
                   {e.text}
@@ -251,7 +251,7 @@ export function AutoBrowseSection() {
               ))}
           </ul>
         ) : (
-          <p className="mt-1 text-xs text-zinc-500">No session activity yet.</p>
+          <p className="mt-1 text-xs text-zinc-300">No session activity yet.</p>
         )}
       </div>
     </Section>

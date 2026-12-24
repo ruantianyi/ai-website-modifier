@@ -58,7 +58,7 @@ export function HistoryDropdown({ versions, disabled, restoringId, onRestore }: 
         className="flex w-full items-center justify-between rounded-lg bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
       >
         <span>Version history ({versions.length})</span>
-        <span aria-hidden="true" className="text-[10px] text-zinc-500">
+        <span aria-hidden="true" className="text-[10px] text-zinc-300">
           {open ? '▲' : '▼'}
         </span>
       </button>
@@ -87,7 +87,7 @@ export function HistoryDropdown({ versions, disabled, restoringId, onRestore }: 
                     <span className="block truncate text-xs font-medium text-zinc-100">
                       {version.label}
                     </span>
-                    <span className="block truncate text-[11px] text-zinc-500">
+                    <span className="block truncate text-xs text-zinc-300">
                       {formatWhen(version.createdAt)} ·{' '}
                       {version.scope === 'page' ? 'Whole page' : 'Element'}
                       {version.selector ? ` · ${version.selector}` : ''}

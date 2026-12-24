@@ -10,6 +10,7 @@ import { ApiKeyField, Select, Slider, StoreStatusLine, TextField, Toggle } from 
 import { OLLAMA_MODEL_TIERS, PROVIDER_IDS, PROVIDER_META, getApiKey, getCustomEndpointKey, getProviderModelOverride, listLMStudioModels, listOllamaModels, setApiKey, setCustomEndpointKey, setCustomEndpoints, setOllamaModel, setProviderBaseUrl, setProviderModelOverride } from '../../ai/providers';
 import type { CustomEndpoint, ProviderId } from '../../ai/providers';
 import { ModelSearchBox } from '../components/ModelSearchBox';
+import { LocalModelDownload } from '../components/LocalModelDownload';
 import {
   MODEL_CATALOG,
   RAM_TIER_LABELS,
@@ -268,7 +269,7 @@ export function AIModelSection() {
 
       <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-3">
         <p className="text-sm font-medium text-zinc-200">Cloud providers (bring your own key)</p>
-        <p className="mt-0.5 text-xs text-zinc-500">
+        <p className="mt-0.5 text-xs text-zinc-300">
           Toggle providers on or off and set their priority with ▲▼. Keys are stored only in this browser.
         </p>
         <div className="mt-3 space-y-3">
@@ -307,7 +308,7 @@ export function AIModelSection() {
                   )}
                   <div>
                     <p className="text-sm font-medium text-zinc-200">
-                      {enabled && <span className="mr-1.5 font-mono text-xs text-zinc-500">#{rank + 1}</span>}
+                      {enabled && <span className="mr-1.5 font-mono text-xs text-zinc-300">#{rank + 1}</span>}
                       {meta.label}
                       {meta.local && (
                         <span className="ml-1.5 rounded bg-emerald-600/25 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
@@ -315,7 +316,7 @@ export function AIModelSection() {
                         </span>
                       )}
                     </p>
-                    <p className="font-mono text-[11px] text-zinc-500">{providerHint(id)}</p>
+                    <p className="font-mono text-[11px] text-zinc-300">{providerHint(id)}</p>
                   </div>
                 </div>
                 {needsKey ? (
@@ -349,12 +350,12 @@ export function AIModelSection() {
                     )}
                   </span>
                 ) : (
-                  <span className="text-xs text-zinc-500">Runs locally — no API key required.</span>
+                  <span className="text-xs text-zinc-300">Runs locally — no API key required.</span>
                 )}
               </div>
               {showModelBox && (
                 <div className="flex flex-wrap items-center gap-2 pl-1">
-                  <span className="text-xs text-zinc-500">Model:</span>
+                  <span className="text-xs text-zinc-300">Model:</span>
                   <ModelSearchBox
                     id={`ai-model-${id}`}
                     label={`${meta.label} model`}
@@ -385,7 +386,7 @@ export function AIModelSection() {
 
       <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-3">
         <p className="text-sm font-medium text-zinc-200">Custom endpoints</p>
-        <p className="mt-0.5 text-xs text-zinc-500">Base URLs used when the matching provider above is enabled.</p>
+        <p className="mt-0.5 text-xs text-zinc-300">Base URLs used when the matching provider above is enabled.</p>
         <div className="mt-3 space-y-3">
           <SettingRow
             label="Custom OpenAI-compatible base URL"
@@ -449,7 +450,7 @@ export function AIModelSection() {
             }
           />
           {ollamaTier && (
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-zinc-300">
               {ollamaTier.note}. Pull size {ollamaTier.pullSize}.
             </p>
           )}
@@ -479,7 +480,7 @@ export function AIModelSection() {
 
       <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-3">
         <p className="text-sm font-medium text-zinc-200">My endpoints (as many as you want)</p>
-        <p className="mt-0.5 text-xs text-zinc-500">
+        <p className="mt-0.5 text-xs text-zinc-300">
           Add any number of OpenAI-compatible servers — each with its own URL, key, and model.
           Toggle them into the priority order above like any provider.
         </p>
@@ -517,10 +518,10 @@ export function AIModelSection() {
                     )}
                     <div>
                       <p className="text-sm font-medium text-zinc-200">
-                        {enabled && <span className="mr-1.5 font-mono text-xs text-zinc-500">#{rank + 1}</span>}
+                        {enabled && <span className="mr-1.5 font-mono text-xs text-zinc-300">#{rank + 1}</span>}
                         {e.label}
                       </p>
-                      <p className="font-mono text-[11px] text-zinc-500">{e.baseUrl}</p>
+                      <p className="font-mono text-[11px] text-zinc-300">{e.baseUrl}</p>
                     </div>
                   </div>
                   <button
@@ -552,7 +553,7 @@ export function AIModelSection() {
                   />
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs text-zinc-500">Model:</span>
+                  <span className="text-xs text-zinc-300">Model:</span>
                   <ModelSearchBox
                     id={`ai-ep-model-${e.id}`}
                     label={`${e.label} model`}
@@ -604,7 +605,7 @@ export function AIModelSection() {
               disabled={!newUrlValid}
               title={newUrl.trim() && !newUrlValid ? 'Enter an http(s) URL' : 'Add this endpoint'}
               onClick={addCustomEndpoint}
-              className="rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-500 disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-500"
+              className="rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-500 disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-300"
             >
               + Add endpoint
             </button>
@@ -614,7 +615,7 @@ export function AIModelSection() {
 
       <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-3">
         <p className="text-sm font-medium text-zinc-200">Local model</p>
-        <p className="mt-0.5 text-xs text-zinc-500">
+        <p className="mt-0.5 text-xs text-zinc-300">
           Detected RAM tier: <span className="font-semibold text-zinc-300">{RAM_TIER_LABELS[tier]}</span>
           {deviceGB !== null ? ` (device reports ${deviceGB} GB)` : ' (device memory unknown)'}. Larger models need
           more RAM but restyle better.
@@ -630,7 +631,14 @@ export function AIModelSection() {
             onChange={(v) => save({ localModelId: v })}
           />
         </div>
-        {localInfo?.note && <p className="mt-1.5 text-xs text-zinc-500">{localInfo.note}</p>}
+        {localInfo && (
+          <LocalModelDownload
+            modelId={s.localModelId}
+            backend={localInfo.backend}
+            sizeMB={localInfo.sizeMB}
+          />
+        )}
+        {localInfo?.note && <p className="mt-1.5 text-xs text-zinc-300">{localInfo.note}</p>}
         {tierWarn && localInfo && (
           <p className="mt-1.5 text-xs font-medium text-amber-300">
             Needs {RAM_TIER_LABELS[localInfo.minTier]} but this device is tier {RAM_TIER_LABELS[tier]} — expect failures

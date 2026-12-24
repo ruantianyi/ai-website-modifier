@@ -129,7 +129,7 @@ export function ModFinder({ site, onApply }: ModFinderProps) {
           if (e.key === 'Enter' && !busy) void handleFind();
         }}
         placeholder={site ? `e.g. dark minimal theme for ${site}…` : 'e.g. dark minimal theme…'}
-        className="w-full rounded-lg border border-zinc-700 bg-zinc-900 p-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500"
+        className="w-full rounded-lg border border-zinc-700 bg-zinc-900 p-2 text-sm text-zinc-100 placeholder:text-zinc-300 focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500"
       />
 
       <div className="flex gap-2">
@@ -165,15 +165,15 @@ export function ModFinder({ site, onApply }: ModFinderProps) {
       )}
 
       {!searched && !busy && results.length === 0 && (
-        <p className="text-xs text-zinc-500">Search the community gallery, or let AI pick the best match.</p>
+        <p className="text-xs text-zinc-300">Search the community gallery, or let AI pick the best match.</p>
       )}
       {searched && !busy && results.length === 0 && !error && (
-        <p className="text-xs text-zinc-500">No public mods found. Try different keywords.</p>
+        <p className="text-xs text-zinc-300">No public mods found. Try different keywords.</p>
       )}
 
       {results.length > 0 && (
         <>
-        <p className="text-[11px] text-zinc-500">Apply previews the design - press Save in the main panel to keep it.</p>
+        <p className="text-xs text-zinc-300">Apply previews the design - press Save in the main panel to keep it.</p>
         <ul className="space-y-2">
           {results.map((mod) => (
             <li key={mod.id} className="rounded-lg border border-zinc-700/60 bg-zinc-900 p-2">
@@ -187,7 +187,7 @@ export function ModFinder({ site, onApply }: ModFinderProps) {
                       </span>
                     )}
                   </p>
-                  <p className="text-[11px] text-zinc-500">
+                  <p className="text-xs text-zinc-300">
                     by {mod.author} · {mod.installs} installs · rating {mod.rating} · still works{' '}
                     {formatWorks(mod.stillWorksPct)} · {formatDate(mod.updatedAt)}
                   </p>
@@ -212,7 +212,7 @@ export function ModFinder({ site, onApply }: ModFinderProps) {
                 </div>
               </div>
               {previewId === mod.id && (
-                <pre className="mt-1 max-h-32 overflow-auto rounded-md bg-zinc-950 p-2 text-[11px] leading-snug text-zinc-300">
+                <pre className="mt-1 max-h-32 overflow-auto rounded-md bg-zinc-950 p-2 text-xs leading-snug text-zinc-300">
                   {mod.css.slice(0, 2000)}
                 </pre>
               )}

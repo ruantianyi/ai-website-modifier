@@ -9,6 +9,8 @@
  * Guarantees (all covered by tests/auto-human.test.ts):
  *  - NO TELEPORTS: every cursor path starts exactly at the current
  *    position; consecutive points stay within small steps.
+ *  - VARIABLE CADENCE: step timestamps are strictly increasing but never
+ *    evenly spaced (per-step intervals sampled at random, then normalized).
  *  - Cursor endpoint inaccuracy: uniform disc, radius <= 5px.
  *  - Scroll total inaccuracy: |actual - requested| <= 15px.
  *  - Typing carries human rhythm (bursts, word pauses, think pauses) and
@@ -127,10 +129,21 @@ function bezier(p0: Point, p1: Point, p2: Point, t: number): Point {
   };
 }
 
+/** Cubic bezier through two control points (mid-course correction shape). */
+function bezierCubic(p0: Point, p1: Point, p2: Point, p3: Point, t: number): Point {
+  const u = 1 - t;
+  return {
+    x: u * u * u * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * p3.x,
+    y: u * u * u * p0.y + 3 * u * u * t * p1.y + 3 * u * t * t * p2.y + t * t * t * p3.y,
+  };
+}
+
 /**
  * Plan a human cursor move. First point equals `from` exactly (no
  * teleport); the endpoint lands within CURSOR_MAX_ENDPOINT_ERROR_PX of
- * `to`. Bell-shaped velocity, curved path, hand tremor, rare overshoot.
+ * `to`. Cubic path (two independent bends = mid-course correction),
+ * warped easing, variable cadence, speed-scaled hand tremor, an occasional
+ * mid-move dwell, and a rare overshoot.
  */
 export function planCursorPath(from: Point, to: Point, options: CursorPlanOptions = {}): MouseMove[] {
   const rng = options.rng ?? Math.random;
@@ -153,43 +166,125 @@ export function planCursorPath(from: Point, to: Point, options: CursorPlanOption
   // Duration scales sub-linearly (Fitts-like) with noise.
   const duration = clamp(dist * 0.9 + 120, 150, 1400) * uniform(rng, 0.8, 1.25);
 
-  // One curved control point, perpendicular-ish to travel.
+  // Two control points at 1/3 and 2/3 with INDEPENDENT perpendicular bends
+  // (the hand corrects course mid-move instead of committing to one arc).
+  // Magnitudes keep a floor so the path always bows visibly: the endpoint
+  // may land up to 5px short, and the curve excess must still cover that.
   const nx = dist > 0 ? -dy / dist : 0;
   const ny = dist > 0 ? dx / dist : 0;
-  const bend = dist * 0.1 * curve * uniform(rng, -1, 1);
-  const ctrl: Point = {
-    x: (from.x + target.x) / 2 + nx * bend,
-    y: (from.y + target.y) / 2 + ny * bend,
+  let bend1 = (rng() < 0.5 ? -1 : 1) * dist * 0.15 * curve * uniform(rng, 0.5, 1);
+  let bend2 = (rng() < 0.5 ? -1 : 1) * dist * 0.15 * curve * uniform(rng, 0.5, 1);
+  // Minimum total bow: flat draws (near-zero or cancelling bends) would let
+  // the polyline dip under the straight-line length when the endpoint error
+  // lands short, so top up the flatter bend, keeping its sign.
+  const minTotalBow = dist * 0.24 * curve;
+  if (Math.abs(bend1) + Math.abs(bend2) < minTotalBow) {
+    if (Math.abs(bend1) >= Math.abs(bend2)) {
+      bend2 = (bend2 < 0 ? -1 : 1) * (minTotalBow - Math.abs(bend1));
+    } else {
+      bend1 = (bend1 < 0 ? -1 : 1) * (minTotalBow - Math.abs(bend2));
+    }
+  }
+  const lerp = (a: number, b: number, k: number): number => a + (b - a) * k;
+  const c1: Point = {
+    x: lerp(from.x, target.x, 1 / 3) + nx * bend1,
+    y: lerp(from.y, target.y, 1 / 3) + ny * bend1,
   };
+  const c2: Point = {
+    x: lerp(from.x, target.x, 2 / 3) + nx * bend2,
+    y: lerp(from.y, target.y, 2 / 3) + ny * bend2,
+  };
+
+  // Slightly randomized easing warp (no two moves share a velocity curve).
+  const expo = uniform(rng, 0.85, 1.15);
 
   const steps = Math.max(4, Math.ceil(duration / 16));
   const tremorPhase1 = rng() * Math.PI * 2;
   const tremorPhase2 = rng() * Math.PI * 2;
+
+  // Base cubic positions (no tremor yet) so tremor can scale with speed.
+  const base: Point[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps;
+    base.push(bezierCubic(from, c1, c2, target, smoothstep(Math.pow(u, expo))));
+  }
+  let maxHop = 0;
+  const hops: number[] = [0];
+  for (let i = 1; i <= steps; i++) {
+    const hop = Math.hypot(base[i].x - base[i - 1].x, base[i].y - base[i - 1].y);
+    hops.push(hop);
+    if (hop > maxHop) maxHop = hop;
+  }
+
+  // Non-uniform timing: per-step intervals sampled at random, then scaled
+  // so the final timestamp lands exactly on round(duration). Clamped to
+  // stay strictly increasing integers.
+  const final = Math.round(duration);
+  const rawDts: number[] = [];
+  let rawSum = 0;
+  for (let i = 0; i < steps; i++) {
+    const dt = (duration / steps) * uniform(rng, 0.55, 1.65);
+    rawDts.push(dt);
+    rawSum += dt;
+  }
+  const scale = rawSum > 0 ? duration / rawSum : 1;
+  const times: number[] = [0];
+  let acc = 0;
+  for (let i = 0; i < steps; i++) {
+    acc += rawDts[i] * scale;
+    // Leave room so every later step can still be at least +1ms.
+    const cap = final - (steps - 1 - i);
+    times.push(i === steps - 1 ? final : Math.min(Math.round(acc), cap));
+  }
+  for (let i = 1; i <= steps; i++) {
+    if (times[i] <= times[i - 1]) times[i] = Math.min(times[i - 1] + 1, final);
+  }
+  times[steps] = final;
+  // The pinned final must stay strictly after its predecessor.
+  for (let i = steps - 1; i >= 1 && times[i] >= times[i + 1]; i--) {
+    times[i] = times[i + 1] - 1;
+  }
+
   const moves: MouseMove[] = [];
   for (let i = 0; i <= steps; i++) {
-    const t = smoothstep(i / steps);
-    const p = bezier(from, ctrl, target, t);
-    // Hand tremor: two detuned sines + tiny noise, fading near the ends.
+    const p = base[i];
+    // Hand tremor scaled by instantaneous speed: fastest mid-move carries
+    // up to ~1.2px; near the ends it fades to ~0.
     const envelope = Math.sin((Math.PI * i) / steps);
+    const speedFactor = maxHop > 0 ? hops[i] / maxHop : 0;
+    const amp = 1.2 * envelope * (0.25 + 0.75 * speedFactor);
     const tremor =
-      0.55 * Math.sin(i * 1.7 + tremorPhase1) + 0.35 * Math.sin(i * 2.9 + tremorPhase2);
-    const jitterX = (rng() - 0.5) * 0.5;
-    const jitterY = (rng() - 0.5) * 0.5;
+      (0.65 * Math.sin(i * 1.7 + tremorPhase1) + 0.35 * Math.sin(i * 2.9 + tremorPhase2)) * amp;
+    const jitterX = (rng() - 0.5) * 0.5 * envelope;
+    const jitterY = (rng() - 0.5) * 0.5 * envelope;
     moves.push({
-      x: i === 0 ? from.x : p.x + nx * tremor * envelope + jitterX * envelope,
-      y: i === 0 ? from.y : p.y + ny * tremor * envelope + jitterY * envelope,
-      t: Math.round((duration * i) / steps),
+      x: i === 0 ? from.x : p.x + nx * tremor + jitterX,
+      y: i === 0 ? from.y : p.y + ny * tremor + jitterY,
+      t: times[i],
     });
   }
   // Pin the endpoint exactly to the (already inaccurate) target.
-  moves[moves.length - 1] = { x: target.x, y: target.y, t: Math.round(duration) };
+  moves[moves.length - 1] = { x: target.x, y: target.y, t: final };
+
+  // Occasional mid-move dwell: hesitate, then continue (timestamps jump).
+  if (rng() < 0.08 && dist > 200 && moves.length > 4) {
+    const k = uniformInt(rng, Math.floor(steps * 0.3), Math.max(Math.floor(steps * 0.3), Math.ceil(steps * 0.7)));
+    const pauseMs = uniformInt(rng, 50, 170);
+    const idx = Math.min(k, moves.length - 2);
+    moves.splice(idx + 1, 0, {
+      x: moves[idx].x + (rng() - 0.5) * 0.8,
+      y: moves[idx].y + (rng() - 0.5) * 0.8,
+      t: moves[idx].t + pauseMs,
+    });
+    for (let i = idx + 2; i < moves.length; i++) moves[i] = { ...moves[i], t: moves[i].t + pauseMs };
+  }
 
   // Occasional overshoot: glide past, pause, glide back.
   if (rng() < overshootChance && dist > 60) {
     const over = uniform(rng, 3, 8);
     const ux = dist > 0 ? dx / dist : 0;
     const uy = dist > 0 ? dy / dist : 0;
-    let t = Math.round(duration);
+    let t = moves[moves.length - 1].t;
     const out = { x: target.x + ux * over, y: target.y + uy * over };
     t += uniformInt(rng, 40, 90);
     moves.push({ ...out, t });

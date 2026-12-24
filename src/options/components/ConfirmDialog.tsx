@@ -26,7 +26,7 @@ export function ConfirmDialog({ title, body, confirmWord, confirmLabel, onConfir
       <div className="w-full max-w-md rounded-xl border border-red-500/40 bg-zinc-950 p-5 shadow-2xl">
         <h3 className="text-base font-bold text-red-300">{title}</h3>
         <p className="mt-1 text-sm text-zinc-400">{body}</p>
-        <p className="mt-3 text-xs text-zinc-500">
+        <p className="mt-3 text-xs text-zinc-300">
           Type <code className="rounded bg-zinc-800 px-1 font-mono text-zinc-200">{confirmWord}</code> to confirm.
         </p>
         <input

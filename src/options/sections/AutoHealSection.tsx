@@ -278,7 +278,7 @@ export function AutoHealSection() {
           <ActionButton onClick={refreshProposals}>Refresh</ActionButton>
         </div>
         {proposals.length === 0 ? (
-          <p className="mt-1 text-xs text-zinc-500">
+          <p className="mt-1 text-xs text-zinc-300">
             No fixes waiting for approval. Broken styles appear here when “Ask first” is selected above.
           </p>
         ) : (
@@ -286,7 +286,7 @@ export function AutoHealSection() {
             {proposals.map((p) => (
               <li key={p.id} className="rounded-md border border-zinc-800 bg-zinc-900 p-2">
                 <p className="text-xs font-semibold text-zinc-100">{p.domain}</p>
-                <p className="mt-0.5 truncate font-mono text-[11px] text-zinc-500" title={p.url}>
+                <p className="mt-0.5 truncate font-mono text-[11px] text-zinc-300" title={p.url}>
                   {p.url}
                 </p>
                 <p className="mt-0.5 text-[11px] text-zinc-400">

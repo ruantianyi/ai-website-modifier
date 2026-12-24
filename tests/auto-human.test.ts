@@ -70,6 +70,45 @@ describe('cursor paths', () => {
     expect(a).toEqual(b);
   });
 
+  it('uses variable cadence (timestamps strictly increasing, intervals not uniform)', () => {
+    const moves = planCursorPath({ x: 0, y: 0 }, { x: 600, y: 100 }, { rng: mulberry32(2026) });
+    expect(moves.length).toBeGreaterThan(5);
+    for (let i = 1; i < moves.length; i++) {
+      expect(moves[i].t).toBeGreaterThan(moves[i - 1].t);
+    }
+    // Overshoot tails move slowly; measure cadence on the approach only.
+    const approach = moves.filter((m) => m.t <= moves[0].t + 2000).slice(0, 40);
+    const diffs = [];
+    for (let i = 1; i < approach.length; i++) diffs.push(approach[i].t - approach[i - 1].t);
+    expect(new Set(diffs).size).toBeGreaterThan(1);
+    // Discriminates against uniform timing (t = round(duration*i/steps),
+    // whose diffs are only 15/16: ratio ~1.07, 0% off-median).
+    // Observed for seed 2026: ratio 3.0, ~56% off-median.
+    const sorted = [...diffs].sort((a, b) => a - b);
+    const median = sorted[Math.floor(sorted.length / 2)];
+    expect(Math.max(...diffs) / Math.min(...diffs)).toBeGreaterThanOrEqual(1.8);
+    const offMedian = diffs.filter((d) => Math.abs(d - median) / median > 0.25).length / diffs.length;
+    expect(offMedian).toBeGreaterThanOrEqual(0.2);
+  });
+
+  it('produces different paths for different seeds', () => {
+    const a = planCursorPath({ x: 0, y: 0 }, { x: 600, y: 100 }, { rng: mulberry32(1) });
+    const b = planCursorPath({ x: 0, y: 0 }, { x: 600, y: 100 }, { rng: mulberry32(2) });
+    expect(a).not.toEqual(b);
+  });
+
+  it('keeps small steps on a 900px move with exact start and close endpoint', () => {
+    for (const seed of [3, 17, 99]) {
+      const moves = planCursorPath({ x: 0, y: 0 }, { x: 900, y: 200 }, { rng: mulberry32(seed) });
+      expect(moves[0]).toEqual({ x: 0, y: 0, t: 0 });
+      expect(maxStep(moves)).toBeLessThanOrEqual(45);
+      const end = moves[moves.length - 1];
+      expect(Math.hypot(end.x - 900, end.y - 200)).toBeLessThanOrEqual(
+        CURSOR_MAX_ENDPOINT_ERROR_PX + 1e-9,
+      );
+    }
+  });
+
   it('handles zero-distance moves', () => {
     expect(planCursorPath({ x: 9, y: 9 }, { x: 9, y: 9 })).toEqual([{ x: 9, y: 9, t: 0 }]);
   });

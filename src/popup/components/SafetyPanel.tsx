@@ -37,7 +37,7 @@ export function SafetyPanel({ result }: SafetyPanelProps) {
           Safety check
         </h2>
         <span
-          className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${LEVEL_BADGE[result.risk.level]}`}
+          className={`rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ${LEVEL_BADGE[result.risk.level]}`}
         >
           {LEVEL_LABEL[result.risk.level]}
         </span>
@@ -55,7 +55,7 @@ export function SafetyPanel({ result }: SafetyPanelProps) {
         </p>
       )}
       {clean ? (
-        <p className="mt-1 text-xs text-zinc-500">No issues found in this design.</p>
+        <p className="mt-1 text-xs text-zinc-300">No issues found in this design.</p>
       ) : (
         <ul className="mt-1.5 space-y-1">
           {cssWarnings.map((warning, index) => (
@@ -66,9 +66,9 @@ export function SafetyPanel({ result }: SafetyPanelProps) {
               />
               <span className="min-w-0">
                 {warning.reason}
-                {warning.rule && <span className="text-zinc-500"> · {warning.rule}</span>}
+                {warning.rule && <span className="text-zinc-300"> · {warning.rule}</span>}
                 {warning.evidence && (
-                  <code className="ml-1 break-all font-mono text-[11px] text-zinc-500">
+                  <code className="ml-1 break-all font-mono text-xs text-zinc-300">
                     {warning.evidence}
                   </code>
                 )}

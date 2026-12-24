@@ -318,10 +318,10 @@ export function AccountSection() {
         </p>
 
         {cloudSource === 'build' && cloudConfig && (
-          <p className="mt-1 text-xs text-zinc-500">Connected to {hostOf(cloudConfig.url)} (built into this install).</p>
+          <p className="mt-1 text-xs text-zinc-300">Connected to {hostOf(cloudConfig.url)} (built into this install).</p>
         )}
         {cloudSource === 'custom' && cloudConfig && (
-          <p className="mt-1 text-xs text-zinc-500">
+          <p className="mt-1 text-xs text-zinc-300">
             Connected to {hostOf(cloudConfig.url)} (your key).{' '}
             <button
               type="button"
@@ -335,7 +335,7 @@ export function AccountSection() {
         )}
         {cloudSource === 'none' && (
           <div className="mt-2 space-y-2">
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-zinc-300">
               Paste your Supabase project URL and anon key (from the project dashboard) to enable cloud sign-in
               and sharing. Stored only in this browser.
             </p>
@@ -369,7 +369,7 @@ export function AccountSection() {
             </div>
           ) : (
             <div className="mt-2 space-y-2">
-              <p className="text-xs text-zinc-500">
+              <p className="text-xs text-zinc-300">
                 Sign in with a one-time email code. No password needed.
               </p>
               <div className="flex flex-wrap items-center gap-2">

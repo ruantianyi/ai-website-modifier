@@ -155,6 +155,7 @@ function pagesConfig(browser: BrowserTarget): UserConfig {
         external: [],
         input: {
           popup: path.resolve(dirname, 'src/popup.html'),
+          sidepanel: path.resolve(dirname, 'src/sidepanel.html'),
           options: path.resolve(dirname, 'src/options.html'),
         },
       },

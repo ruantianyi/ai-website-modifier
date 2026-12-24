@@ -12,7 +12,6 @@
     "128": "icons/icon128.png"
   },
   "action": {
-    "default_popup": "popup.html",
     "default_title": "AI Website Modifier",
     "default_icon": {
       "16": "icons/icon16.png",
@@ -44,8 +43,12 @@
     "notifications",
     "debugger",
     "tabGroups",
-    "offscreen"
+    "offscreen",
+    "sidePanel"
   ],
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
   "host_permissions": ["http://*/*", "https://*/*"],
   "declarative_net_request": {
     "rule_resources": [

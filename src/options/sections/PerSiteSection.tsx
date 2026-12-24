@@ -95,12 +95,12 @@ export function PerSiteSection({ settings, update }: Props) {
       {error && <p className="text-xs text-amber-400">{error}</p>}
 
       {s.sites.length === 0 ? (
-        <p className="text-sm text-zinc-500">No per-site rules yet. Add one above to customize a specific site.</p>
+        <p className="text-sm text-zinc-300">No per-site rules yet. Add one above to customize a specific site.</p>
       ) : (
         <div className="overflow-x-auto rounded-lg border border-zinc-800">
           <table className="w-full min-w-[560px] text-left text-sm">
             <thead>
-              <tr className="border-b border-zinc-800 bg-zinc-950 text-xs uppercase tracking-wide text-zinc-500">
+              <tr className="border-b border-zinc-800 bg-zinc-950 text-xs uppercase tracking-wide text-zinc-300">
                 <th className="px-3 py-2 font-semibold">Site</th>
                 <th className="px-3 py-2 font-semibold">Restyle</th>
                 <th className="px-3 py-2 font-semibold">Auto-Heal</th>
@@ -131,7 +131,7 @@ export function PerSiteSection({ settings, update }: Props) {
                       maxLength={100}
                       onChange={(e) => patchSite(site.host, { note: e.target.value.slice(0, 100) })}
                       placeholder="optional note"
-                      className="w-28 rounded-md border border-zinc-800 bg-zinc-950 px-1.5 py-1 text-xs text-zinc-200 placeholder:text-zinc-600 focus:border-violet-500 focus:outline-none"
+                      className="w-28 rounded-md border border-zinc-800 bg-zinc-950 px-1.5 py-1 text-xs text-zinc-200 placeholder:text-zinc-400 focus:border-violet-500 focus:outline-none"
                     />
                   </td>
                   <td className="px-3 py-2 text-right">
@@ -139,7 +139,7 @@ export function PerSiteSection({ settings, update }: Props) {
                       type="button"
                       aria-label={`Remove rule for ${site.host}`}
                       onClick={() => setSites(s.sites.filter((x) => x.host !== site.host))}
-                      className="rounded px-1.5 py-0.5 text-xs text-zinc-500 hover:bg-zinc-800 hover:text-red-400"
+                      className="rounded px-1.5 py-0.5 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-red-400"
                     >
                       🗑
                     </button>

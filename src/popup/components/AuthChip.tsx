@@ -9,7 +9,7 @@ interface AuthChipProps {
 export function AuthChip({ status, loading, onSignIn }: AuthChipProps) {
   if (loading) {
     return (
-      <span className="inline-flex items-center rounded-full bg-zinc-800 px-2 py-1 text-[11px] text-zinc-400">
+      <span className="inline-flex items-center rounded-full bg-zinc-800 px-2 py-1 text-xs text-zinc-400">
         Checking account…
       </span>
     );
@@ -20,7 +20,7 @@ export function AuthChip({ status, loading, onSignIn }: AuthChipProps) {
     return (
       <span
         title={label}
-        className="inline-flex max-w-[150px] items-center gap-1.5 rounded-full bg-emerald-500/15 px-2 py-1 text-[11px] font-medium text-emerald-300 ring-1 ring-emerald-500/40"
+        className="inline-flex max-w-[150px] items-center gap-1.5 rounded-full bg-emerald-500/15 px-2 py-1 text-xs font-medium text-emerald-300 ring-1 ring-emerald-500/40"
       >
         <span
           aria-hidden="true"
@@ -37,7 +37,7 @@ export function AuthChip({ status, loading, onSignIn }: AuthChipProps) {
       type="button"
       onClick={onSignIn}
       title="Sign in to sync and share designs"
-      className="rounded-full bg-zinc-800 px-2.5 py-1 text-[11px] font-semibold text-zinc-200 hover:bg-violet-600 hover:text-white"
+      className="rounded-full bg-zinc-800 px-2.5 py-1 text-xs font-semibold text-zinc-200 hover:bg-violet-600 hover:text-white"
     >
       Sign in
     </button>

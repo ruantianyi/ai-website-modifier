@@ -47,6 +47,7 @@ import { ModFinder } from './components/ModFinder';
 import { SharedDesigns } from './components/SharedDesigns';
 import { AuthChip } from './components/AuthChip';
 import { ReportButton } from './components/ReportButton';
+import { SetupGuide } from './components/SetupGuide';
 
 interface Notice {
   kind: 'error' | 'success' | 'info';
@@ -461,11 +462,11 @@ export function App() {
   const controlsDisabled = booting || site === undefined;
 
   return (
-    <div className="flex max-h-[600px] w-[384px] flex-col bg-zinc-950 text-zinc-100">
+    <div className="flex h-full w-full flex-col bg-zinc-950 text-zinc-100">
       <header className="flex items-center justify-between gap-2 border-b border-zinc-800 px-3 py-2">
         <div className="min-w-0">
           <h1 className="text-sm font-bold leading-tight">AI Website Modifier</h1>
-          <p className="truncate font-mono text-[11px] text-zinc-500">{site ?? 'Not a web page'}</p>
+          <p className="truncate font-mono text-[11px] text-zinc-300">{site ?? 'Not a web page'}</p>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           <AuthChip status={auth} loading={booting} onSignIn={openOptionsPage} />
@@ -500,7 +501,7 @@ export function App() {
         )}
 
         {booting && !tab ? (
-          <p className="py-6 text-center text-xs text-zinc-500">Loading…</p>
+          <p className="py-6 text-center text-xs text-zinc-300">Loading…</p>
         ) : bootError ? (
           <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-center">
             <p role="alert" className="text-xs text-zinc-300">
@@ -525,7 +526,7 @@ export function App() {
                   busy={siteBusy}
                   onToggle={(enabled) => void handleToggleSite(enabled)}
                 />
-                <p className="-mt-1.5 text-[11px] text-zinc-500">
+                <p className="-mt-1.5 text-[11px] text-zinc-300">
                   {siteState?.hasActiveStyle
                     ? 'A saved style is active on this site.'
                     : 'No saved style on this site yet.'}
@@ -542,6 +543,8 @@ export function App() {
                 Paused on {site} — enable above to generate or preview.
               </p>
             )}
+
+            <SetupGuide />
 
             <AutoBrowseRow />
 
@@ -582,7 +585,7 @@ export function App() {
             {result && (result.explanation || result.model) && (
               <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-2">
                 {result.explanation && <p className="text-xs text-zinc-400">{result.explanation}</p>}
-                <p className="mt-0.5 text-[11px] text-zinc-600">Generated with {result.model}</p>
+                <p className="mt-0.5 text-[11px] text-zinc-400">Generated with {result.model}</p>
               </div>
             )}
             <SafetyPanel result={result} />

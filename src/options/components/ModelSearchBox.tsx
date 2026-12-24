@@ -125,7 +125,7 @@ export function ModelSearchBox(props: ModelSearchBoxProps) {
             setOpen(false);
           }
         }}
-        className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-violet-500 focus:outline-none"
+        className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-violet-500 focus:outline-none"
       />
       {open && matches.length > 0 && (
         <ul

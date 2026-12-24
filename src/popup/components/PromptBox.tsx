@@ -26,9 +26,9 @@ export function PromptBox({ value, disabled, onChange, onSubmit }: PromptBoxProp
         }}
         rows={3}
         placeholder="Dark glassy header, rounded cards, teal accents…"
-        className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-violet-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+        className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-2 text-sm text-zinc-100 placeholder:text-zinc-400 focus:border-violet-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
       />
-      <div className="mt-0.5 flex items-center justify-between text-[11px] text-zinc-500">
+      <div className="mt-0.5 flex items-center justify-between text-xs text-zinc-300">
         <span>Ctrl+Enter to generate</span>
         <span aria-label={`${value.length} of ${MAX_PROMPT_LENGTH} characters`}>
           {value.length}/{MAX_PROMPT_LENGTH}

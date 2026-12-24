@@ -10,7 +10,7 @@ export function AllowlistToggle({ site, checked, disabled, busy, onToggle }: All
   return (
     <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-2">
       <span className="min-w-0 text-xs text-zinc-300">
-        Active on <span className="break-all font-mono text-[11px] text-zinc-100">{site}</span>
+        Active on <span className="break-all font-mono text-xs text-zinc-100">{site}</span>
       </span>
       <button
         type="button"
