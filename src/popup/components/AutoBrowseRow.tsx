@@ -150,7 +150,7 @@ export function AutoBrowseRow() {
   return (
     <section
       aria-label="Anonymous auto browse"
-      className="rounded-lg border border-zinc-400/60 bg-zinc-100 px-3 py-2"
+      className="rounded-2xl border border-zinc-200 bg-white p-3.5"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
@@ -183,7 +183,7 @@ export function AutoBrowseRow() {
           be sent to {engineLabel}.
         </p>
       ) : (
-        <p className="mt-1 text-xs text-zinc-600">
+        <p className="mt-1 text-xs text-black">
           On-device / local model: browsing data stays in this browser.
         </p>
       )}
@@ -209,7 +209,7 @@ export function AutoBrowseRow() {
           </p>
           <div className="mt-1.5 space-y-1.5">
             <div>
-              <label htmlFor="awm-auto-goal" className="mb-0.5 block text-xs text-black">
+              <label htmlFor="awm-auto-goal" className="mb-0.5 block text-xs font-medium text-black">
                 What should the agent do?
               </label>
               <input
@@ -219,11 +219,11 @@ export function AutoBrowseRow() {
                 onChange={(e) => setGoal(e.target.value)}
                 disabled={running || busy}
                 placeholder="e.g. Find the cheapest evening flight…"
-                className="w-full rounded-md border border-zinc-400 bg-white px-2 py-1.5 text-xs text-black placeholder:text-zinc-500 focus:border-violet-500 focus:outline-none disabled:opacity-50"
+                className="w-full rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-xs text-black placeholder:text-zinc-500 focus:border-zinc-950 focus:outline-none disabled:opacity-50"
               />
             </div>
             <div>
-              <label htmlFor="awm-auto-url" className="mb-0.5 block text-xs text-black">
+              <label htmlFor="awm-auto-url" className="mb-0.5 block text-xs font-medium text-black">
                 Start URL
               </label>
               <input
@@ -233,7 +233,7 @@ export function AutoBrowseRow() {
                 onChange={(e) => setStartUrl(e.target.value)}
                 disabled={running || busy}
                 placeholder="https://…"
-                className="w-full rounded-md border border-zinc-400 bg-white px-2 py-1.5 font-mono text-xs text-black placeholder:text-zinc-500 focus:border-violet-500 focus:outline-none disabled:opacity-50"
+                className="w-full rounded-lg border border-zinc-300 bg-white px-2 py-1.5 font-mono text-xs text-black placeholder:text-zinc-500 focus:border-zinc-950 focus:outline-none disabled:opacity-50"
               />
             </div>
             <div className="flex gap-1.5">
@@ -243,7 +243,7 @@ export function AutoBrowseRow() {
                   onClick={start}
                   disabled={busy || !goal.trim()}
                   title={!goal.trim() ? 'Describe the goal first.' : 'Start browsing'}
-                  className="flex-1 rounded-md bg-violet-600 px-2 py-1.5 text-xs font-semibold text-white hover:bg-violet-500 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-500"
+                  className="w-full rounded-full bg-zinc-950 px-2 py-2 text-xs font-semibold text-white hover:bg-zinc-800 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-500"
                 >
                   {busy ? 'Starting…' : 'Start browsing'}
                 </button>

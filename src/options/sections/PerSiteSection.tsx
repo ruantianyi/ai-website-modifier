@@ -100,7 +100,7 @@ export function PerSiteSection({ settings, update }: Props) {
         <div className="overflow-x-auto rounded-lg border border-zinc-300">
           <table className="w-full min-w-[560px] text-left text-sm">
             <thead>
-              <tr className="border-b border-zinc-300 bg-white text-xs uppercase tracking-wide text-black">
+              <tr className="border-b border-zinc-300 bg-white text-xs font-medium text-black">
                 <th className="px-3 py-2 font-semibold">Site</th>
                 <th className="px-3 py-2 font-semibold">Restyle</th>
                 <th className="px-3 py-2 font-semibold">Auto-Heal</th>
@@ -131,7 +131,7 @@ export function PerSiteSection({ settings, update }: Props) {
                       maxLength={100}
                       onChange={(e) => patchSite(site.host, { note: e.target.value.slice(0, 100) })}
                       placeholder="optional note"
-                      className="w-28 rounded-md border border-zinc-300 bg-white px-1.5 py-1 text-xs text-black placeholder:text-zinc-500 focus:border-violet-500 focus:outline-none"
+                      className="w-28 rounded-md border border-zinc-300 bg-white px-1.5 py-1 text-xs text-black placeholder:text-zinc-500 focus:border-zinc-950 focus:outline-none"
                     />
                   </td>
                   <td className="px-3 py-2 text-right">

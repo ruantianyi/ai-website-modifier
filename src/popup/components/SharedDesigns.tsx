@@ -26,8 +26,8 @@ export function SharedDesigns({
   onRetry,
 }: SharedDesignsProps) {
   return (
-    <section aria-label="Shared designs for this site" className="rounded-lg border border-zinc-300 bg-white p-2.5">
-      <h2 className="text-xs font-semibold uppercase tracking-wide text-black">
+    <section aria-label="Shared designs for this site" className="rounded-2xl border border-zinc-200 bg-white p-3">
+      <h2 className="text-sm font-semibold text-black">
         Popular for this site
       </h2>
       <p className="mt-0.5 text-xs text-black">Applies immediately to this site.</p>
@@ -70,7 +70,7 @@ export function SharedDesigns({
                   disabled={disabled || applyingId !== null}
                   onClick={() => onApply(design)}
                   title={`Apply "${design.title}" to this site`}
-                  className="mt-1.5 w-full rounded-md bg-zinc-200 px-2 py-1 text-xs font-semibold text-black hover:bg-violet-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+                  className="mt-1.5 w-full rounded-full bg-zinc-950 px-2 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {applying ? 'Applying…' : 'Apply now'}
                 </button>

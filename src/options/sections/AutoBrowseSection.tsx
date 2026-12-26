@@ -169,7 +169,7 @@ export function AutoBrowseSection() {
           agent cannot drive it undetectably.
         </p>
       )}
-      <div className="rounded-lg border border-zinc-300 bg-white p-3 text-xs leading-relaxed text-black">
+      <div className="rounded-lg p-3 text-xs leading-relaxed text-black">
         <p className="font-medium text-black">How it stays anonymous</p>
         <ul className="mt-1 list-disc space-y-0.5 pl-4">
           <li>Real trusted OS-level mouse/keyboard events (debugger-driven) — never synthetic scripts.</li>
@@ -270,7 +270,7 @@ export function AutoBrowseSection() {
       </div>
       {msg && <p className="text-xs text-black">{msg}</p>}
 
-      <div className="rounded-lg border border-zinc-300 bg-white p-3">
+      <div className="rounded-lg p-3">
         <p className="text-sm font-medium text-black">
           Session: {state ? state.status : '…'}
           {state && state.steps > 0 ? ` · step ${state.steps}` : ''}

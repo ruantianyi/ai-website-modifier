@@ -73,19 +73,10 @@ export function ModelPicker() {
         disabled={busy}
         aria-label="Pick AI engine"
         title="Pick the AI engine for this chat"
-        className="rounded-full border border-zinc-400 bg-white px-3 py-1.5 text-xs text-black disabled:opacity-50"
+        className="rounded-full border-0 bg-zinc-100 px-2.5 py-1.5 text-xs font-medium text-black hover:bg-zinc-200 disabled:opacity-50"
       >
         {pillText(info)}
       </button>
-      {info &&
-        (info.mode === 'local' || (info.mode === 'auto' && info.providers.length === 0) ? (
-          <p className="text-xs px-1 text-black">On-device model: nothing leaves this browser.</p>
-        ) : (
-          <p className="text-xs px-1 bg-amber-100 rounded text-black">
-            Online model: this page screenshot and content can be sent to{' '}
-            {info.providers[0]?.label ?? info.providers[0]?.id ?? 'the cloud provider'}.
-          </p>
-        ))}
       {open && (
         <>
           <button
@@ -94,7 +85,7 @@ export function ModelPicker() {
             onClick={() => setOpen(false)}
             className="fixed inset-0 z-10 cursor-default bg-transparent"
           />
-          <div className="absolute bottom-full left-0 z-20 mb-1 max-h-64 w-64 overflow-y-auto rounded-xl border border-zinc-300 bg-white p-1 shadow-lg">
+          <div className="absolute bottom-full left-0 z-20 mb-1 max-h-64 w-64 overflow-y-auto rounded-xl border border-zinc-200 bg-white p-1 shadow-lg">
             <p className="px-2 pt-2 text-xs font-semibold text-black">Engine</p>
             <button
               type="button"

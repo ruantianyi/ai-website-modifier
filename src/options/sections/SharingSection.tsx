@@ -266,7 +266,7 @@ export function SharingSection({ settings, update }: Props) {
         }
       />
 
-      <div className="rounded-lg border border-zinc-300 bg-white p-3">
+      <div className="rounded-lg p-3">
         <p className="text-sm font-medium text-black">Styles to share</p>
         {styles.length === 0 ? (
           <p className="mt-1 text-xs text-black">No saved styles yet — save one from the popup first.</p>
@@ -279,7 +279,7 @@ export function SharingSection({ settings, update }: Props) {
                     type="checkbox"
                     checked={Boolean(selected[x.id])}
                     onChange={(e) => setSelected((prev) => ({ ...prev, [x.id]: e.target.checked }))}
-                    className="h-4 w-4 accent-violet-500"
+                    className="h-4 w-4 accent-zinc-950"
                   />
                   <span className="min-w-0 flex-1 truncate">{x.name}</span>
                   <span className="shrink-0 font-mono text-[11px] text-black">{x.css.length} chars</span>
@@ -299,7 +299,7 @@ export function SharingSection({ settings, update }: Props) {
         {notice && <p className="mt-2 text-xs text-black">{notice}</p>}
       </div>
 
-      <div className="rounded-lg border border-zinc-300 bg-white p-3">
+      <div className="rounded-lg p-3">
         <p className="text-sm font-medium text-black">Cloud sync</p>
         <p className="mt-0.5 text-xs text-black">
           {syncInfo
@@ -322,7 +322,7 @@ export function SharingSection({ settings, update }: Props) {
         {syncMsg && <p className="mt-2 text-xs text-black">{syncMsg}</p>}
       </div>
 
-      <div className="rounded-lg border border-zinc-300 bg-white p-3">
+      <div className="rounded-lg p-3">
         <p className="text-sm font-medium text-black">Dashboard webpage control</p>
         <p className="mt-0.5 text-xs text-black">
           Only these page origins may drive the extension from the dashboard webpage. Local dev

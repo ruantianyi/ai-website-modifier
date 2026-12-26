@@ -13,16 +13,16 @@ import { BackupSection } from './sections/BackupSection';
 import { DangerZoneSection } from './sections/DangerZoneSection';
 
 const NAV = [
-  { id: 'auto-heal', label: 'Auto-Heal', icon: '🩹' },
-  { id: 'adblocker', label: 'AdBlocker', icon: '🛡' },
-  { id: 'ai-model', label: 'Models', icon: '🤖' },
-  { id: 'account', label: 'Account', icon: '👤' },
-  { id: 'auto-browse', label: 'Auto Browse', icon: '🕵️' },
-  { id: 'sharing', label: 'Sharing', icon: '🔗' },
-  { id: 'appearance', label: 'Appearance', icon: '🎨' },
-  { id: 'per-site', label: 'Per-Site', icon: '🌐' },
-  { id: 'backup', label: 'Backup', icon: '💾' },
-  { id: 'danger-zone', label: 'Danger Zone', icon: '⚠️' },
+  { id: 'auto-heal', label: 'Auto-Heal' },
+  { id: 'adblocker', label: 'AdBlocker' },
+  { id: 'ai-model', label: 'Models' },
+  { id: 'account', label: 'Account' },
+  { id: 'auto-browse', label: 'Auto Browse' },
+  { id: 'sharing', label: 'Sharing' },
+  { id: 'appearance', label: 'Appearance' },
+  { id: 'per-site', label: 'Per-Site' },
+  { id: 'backup', label: 'Backup' },
+  { id: 'danger-zone', label: 'Danger Zone' },
 ] as const;
 
 type NavId = (typeof NAV)[number]['id'];
@@ -30,11 +30,11 @@ type NavId = (typeof NAV)[number]['id'];
 function SaveBadge({ state }: { state: SaveState }) {
   const styles: Record<SaveState, string> = {
     loading: 'bg-zinc-200 text-black',
-    clean: 'bg-zinc-200 text-black',
-    dirty: 'bg-amber-500/15 text-black',
-    saving: 'bg-amber-500/15 text-black',
-    saved: 'bg-emerald-500/15 text-black',
-    error: 'bg-red-500/15 text-black',
+    clean: 'bg-zinc-100 text-black',
+    dirty: 'bg-amber-100 text-black',
+    saving: 'bg-amber-100 text-black',
+    saved: 'bg-emerald-100 text-black',
+    error: 'bg-red-100 text-black',
   };
   const labels: Record<SaveState, string> = {
     loading: 'Loading…',
@@ -80,7 +80,7 @@ export function Options() {
       <header className="sticky top-0 z-10 border-b border-zinc-300 bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500 to-fuchsia-600 text-sm font-black" aria-hidden="true">
+            <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-zinc-950 text-sm font-black text-white" aria-hidden="true">
               AI
             </span>
             <div>
@@ -93,7 +93,7 @@ export function Options() {
               {shortcut ? (
                 <>Popup shortcut: <kbd className="rounded bg-zinc-200 px-1.5 py-0.5 font-mono text-black">{shortcut}</kbd></>
               ) : (
-                <>Set a popup shortcut at chrome://extensions/shortcuts</>
+                <>Set a panel shortcut in your browser's extension settings</>
               )}
             </span>
             <SaveBadge state={saveState} />
@@ -111,13 +111,14 @@ export function Options() {
               aria-current={active === n.id ? 'true' : undefined}
               className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
                 active === n.id
-                  ? 'bg-violet-600/20 text-black'
+                  ? n.id === 'danger-zone'
+                    ? 'bg-red-600 text-white'
+                    : 'bg-zinc-950 text-white'
                   : n.id === 'danger-zone'
-                    ? 'text-red-400/80 hover:bg-zinc-100 hover:text-black'
-                    : 'text-black hover:bg-zinc-100 hover:text-black'
+                    ? 'text-red-600 hover:bg-zinc-100'
+                    : 'text-black hover:bg-zinc-100'
               }`}
             >
-              <span aria-hidden="true">{n.icon}</span>
               {n.label}
             </button>
           ))}
@@ -134,7 +135,7 @@ export function Options() {
           >
             {NAV.map((n) => (
               <option key={n.id} value={n.id}>
-                {n.icon} {n.label}
+                {n.label}
               </option>
             ))}
           </select>

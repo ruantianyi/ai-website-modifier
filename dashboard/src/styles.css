@@ -1,13 +1,13 @@
 :root {
-  --bg: #0f1220;
-  --panel: #171b30;
-  --panel2: #1f2540;
-  --line: #2c3358;
-  --text: #e8ebf7;
-  --muted: #9aa3c7;
-  --accent: #7c8cff;
-  --accent2: #4ade80;
-  --danger: #f87171;
+  --bg: #ffffff;
+  --panel: #fafafa;
+  --panel2: #f4f4f5;
+  --line: #e4e4e7;
+  --text: #09090b;
+  --muted: #52525b;
+  --accent: #09090b;
+  --accent2: #15803d;
+  --danger: #dc2626;
   --radius: 10px;
 }
 * { box-sizing: border-box; }
@@ -17,7 +17,7 @@ body {
   color: var(--text);
   font-family: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
 }
-a { color: var(--accent); }
+a { color: #18181b; }
 button {
   font: inherit;
   cursor: pointer;
@@ -29,12 +29,12 @@ button {
 }
 button:hover:not(:disabled) { border-color: var(--accent); }
 button:disabled { opacity: 0.45; cursor: default; }
-button.primary { background: var(--accent); border-color: var(--accent); color: #0b0e1d; font-weight: 600; }
+button.primary { background: #09090b; border-color: #09090b; color: #ffffff; font-weight: 600; }
 button.danger { border-color: var(--danger); color: var(--danger); }
 button.ghost { background: transparent; }
 input, textarea, select {
   font: inherit;
-  background: #10142a;
+  background: #ffffff;
   color: var(--text);
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -60,7 +60,7 @@ textarea { resize: vertical; font-family: ui-monospace, Consolas, monospace; }
 }
 .badge.on { color: var(--accent2); border-color: var(--accent2); }
 .tabs { display: flex; gap: 8px; margin: 16px 0; }
-.tabs button.active { background: var(--accent); color: #0b0e1d; border-color: var(--accent); font-weight: 600; }
+.tabs button.active { background: #09090b; color: #ffffff; border-color: #09090b; font-weight: 600; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
 .card {
@@ -69,7 +69,7 @@ textarea { resize: vertical; font-family: ui-monospace, Consolas, monospace; }
   display: flex; flex-direction: column; gap: 8px;
 }
 .card h3 { margin: 0; font-size: 16px; }
-.card .site { color: var(--accent); font-size: 13px; font-family: ui-monospace, Consolas, monospace; }
+.card .site { color: #3f3f46; font-size: 13px; font-family: ui-monospace, Consolas, monospace; }
 .card .desc { color: var(--muted); font-size: 13px; min-height: 18px;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .card .meta { color: var(--muted); font-size: 12px; display: flex; gap: 10px; flex-wrap: wrap; }
@@ -88,7 +88,7 @@ textarea { resize: vertical; font-family: ui-monospace, Consolas, monospace; }
 .ok { color: var(--accent2); font-size: 13px; }
 
 .modal-back {
-  position: fixed; inset: 0; background: rgba(5, 7, 18, 0.72);
+  position: fixed; inset: 0; background: rgba(9, 9, 11, 0.5);
   display: flex; align-items: flex-start; justify-content: center;
   padding: 30px 12px; z-index: 20; overflow-y: auto;
 }
@@ -108,7 +108,7 @@ table.files th, table.files td { text-align: left; padding: 8px 10px; border-bot
 table.files th { color: var(--muted); font-weight: 500; font-size: 12px; }
 table.files code { font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
 .preview {
-  background: #10142a; border: 1px solid var(--line); border-radius: 8px;
+  background: #fafafa; border: 1px solid var(--line); border-radius: 8px;
   padding: 10px; font-family: ui-monospace, Consolas, monospace; font-size: 12px;
   white-space: pre-wrap; max-height: 220px; overflow: auto; margin-top: 10px;
 }

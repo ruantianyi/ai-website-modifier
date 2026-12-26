@@ -28,15 +28,15 @@ export function SetupGuide() {
   return (
     <section
       aria-label="Get started"
-      className="rounded-lg border border-violet-500/40 bg-violet-100 px-3 py-2"
+      className="rounded-2xl border border-zinc-200 bg-zinc-50 p-3.5"
     >
       <div className="flex items-center justify-between gap-2">
-        <p className="text-xs font-bold text-black">Get started</p>
+        <p className="text-sm font-semibold text-black">Get started</p>
         <button
           type="button"
           onClick={dismiss}
           aria-label="Dismiss setup guide"
-          className="rounded px-1 text-xs text-black hover:bg-violet-800 hover:text-white"
+          className="rounded px-1 text-xs text-black hover:bg-zinc-200"
         >
           ✕
         </button>
@@ -48,26 +48,26 @@ export function SetupGuide() {
             <button
               type="button"
               onClick={openAiModel}
-              className="rounded-md bg-violet-600 px-2 py-1 text-xs font-semibold text-white hover:bg-violet-500"
+              className="rounded-full bg-zinc-950 px-3 py-1 text-xs font-semibold text-white hover:bg-zinc-800"
             >
               Download free offline model
             </button>
             <button
               type="button"
               onClick={openAiModel}
-              className="rounded-md border border-zinc-600 px-2 py-1 text-xs font-medium text-black hover:bg-zinc-200"
+              className="rounded-full border border-zinc-300 px-3 py-1 text-xs font-medium text-black hover:bg-zinc-100"
             >
               Add an API key
             </button>
           </div>
         </li>
         <li>
-          <span className="font-semibold text-black">2.</span> Describe the look you want in
-          the box below.
+          <span className="font-semibold text-black">2.</span> Open Chat below and describe
+          the look you want.
         </li>
         <li>
-          <span className="font-semibold text-black">3.</span> Press Generate, compare
-          Before/After, then Save.
+          <span className="font-semibold text-black">3.</span> Press the send arrow, check
+          the preview on the page, then press Save in the chat.
         </li>
       </ol>
     </section>

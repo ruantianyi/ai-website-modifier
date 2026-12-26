@@ -21,7 +21,7 @@ export function Toggle({ id, checked, onChange, label, disabled }: ToggleProps) 
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-        checked ? 'bg-violet-600' : 'bg-zinc-700'
+        checked ? 'bg-zinc-950' : 'bg-zinc-700'
       }`}
     >
       <span
@@ -56,7 +56,7 @@ export function Slider({ id, value, min, max, step = 1, onChange, format }: Slid
         max={max}
         step={step}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="h-1.5 w-36 cursor-pointer appearance-none rounded-full bg-zinc-700 accent-violet-500"
+        className="h-1.5 w-36 cursor-pointer appearance-none rounded-full bg-zinc-700 accent-zinc-950"
       />
       <span className="w-14 text-right font-mono text-xs text-black">{format ? format(value) : value}</span>
     </span>
@@ -80,7 +80,7 @@ export function Select({ id, value, options, onChange, label }: SelectProps) {
       aria-label={label}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className="rounded-lg border border-zinc-400 bg-white px-2.5 py-1.5 text-sm text-black focus:border-violet-500 focus:outline-none"
+      className="rounded-lg border border-zinc-300 bg-white px-2.5 py-2 text-sm text-black focus:border-zinc-950 focus:outline-none"
     >
       {options.map((o) => (
         <option key={o.value} value={o.value}>
@@ -133,7 +133,7 @@ export function RadioGroup<T extends string>({
               onClick={() => onChange(o.value)}
               className={`rounded-lg border px-3 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
                 selected
-                  ? 'border-violet-500 bg-violet-600/15'
+                  ? 'border-zinc-950 bg-zinc-100'
                   : 'border-zinc-300 bg-white hover:border-zinc-400'
               }`}
             >
@@ -161,7 +161,7 @@ export function RadioGroup<T extends string>({
             disabled={disabled}
             onClick={() => onChange(o.value)}
             className={`px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-              selected ? 'bg-violet-600 text-white' : 'bg-white text-black hover:bg-zinc-200'
+              selected ? 'bg-zinc-950 text-white' : 'bg-white text-black hover:bg-zinc-200'
             }`}
           >
             {o.label}
@@ -192,7 +192,7 @@ export function ProgressBar({ percent, label }: ProgressBarProps) {
     >
       <span className="flex items-center gap-2">
         <span className="block h-2 flex-1 overflow-hidden rounded-full bg-zinc-200">
-          <span className="block h-full rounded-full bg-violet-500 transition-all" style={{ width: `${p}%` }} />
+          <span className="block h-full rounded-full bg-zinc-950 transition-all" style={{ width: `${p}%` }} />
         </span>
         <span className="font-mono text-xs text-black">{p}%</span>
       </span>
@@ -223,7 +223,7 @@ export function TextField({ id, value, onChange, placeholder, label, type = 'tex
       maxLength={maxLength}
       onChange={(e) => onChange(maxLength ? e.target.value.slice(0, maxLength) : e.target.value)}
       placeholder={placeholder}
-      className={`w-64 rounded-lg border border-zinc-400 bg-white px-2.5 py-1.5 text-sm text-black placeholder:text-zinc-500 focus:border-violet-500 focus:outline-none ${
+      className={`w-64 rounded-lg border border-zinc-300 bg-white px-2.5 py-2 text-sm text-black placeholder:text-zinc-500 focus:border-zinc-950 focus:outline-none ${
         mono ? 'font-mono' : ''
       }`}
     />
@@ -263,7 +263,7 @@ export function NumberField({ id, value, min, max, onChange, label }: NumberFiel
           const n = Number(e.target.value);
           if (Number.isFinite(n)) onChange(Math.min(max, Math.max(min, Math.round(n))));
         }}
-        className="w-14 rounded-md border border-zinc-400 bg-white px-1 py-1 text-center text-sm text-black focus:border-violet-500 focus:outline-none"
+        className="w-14 rounded-md border border-zinc-300 bg-white px-1 py-1 text-center text-sm text-black focus:border-zinc-950 focus:outline-none"
       />
       <button
         type="button"
@@ -328,7 +328,7 @@ export function ApiKeyField({ id, label, hasKey, saving, onSave, onClear }: ApiK
         placeholder={hasKey ? '•••••••• (stored)' : 'Paste API key…'}
         autoComplete="off"
         spellCheck={false}
-        className="w-52 rounded-lg border border-zinc-400 bg-white px-2.5 py-1.5 font-mono text-xs text-black placeholder:text-zinc-500 focus:border-violet-500 focus:outline-none"
+        className="w-52 rounded-lg border border-zinc-300 bg-white px-2.5 py-2 font-mono text-xs text-black placeholder:text-zinc-500 focus:border-zinc-950 focus:outline-none"
       />
       <button
         type="button"
@@ -343,7 +343,7 @@ export function ApiKeyField({ id, label, hasKey, saving, onSave, onClear }: ApiK
         type="button"
         disabled={saving || draft.trim().length === 0}
         onClick={() => void handleSave()}
-        className="rounded-md bg-violet-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-violet-500 disabled:opacity-40"
+        className="rounded-md bg-zinc-950 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-40"
       >
         {saving ? '…' : 'Save'}
       </button>
@@ -396,7 +396,7 @@ interface ActionButtonProps {
 export function ActionButton({ onClick, children, variant = 'secondary', disabled, title }: ActionButtonProps) {
   const styles =
     variant === 'primary'
-      ? 'bg-violet-600 text-white hover:bg-violet-500'
+      ? 'bg-zinc-950 text-white hover:bg-zinc-800'
       : variant === 'danger'
         ? 'bg-red-600/15 text-black border border-red-500/50 hover:bg-red-600/25'
         : 'bg-zinc-200 text-black hover:bg-zinc-700';

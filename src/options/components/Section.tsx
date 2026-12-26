@@ -10,9 +10,9 @@ interface Props {
 /** Settings section wrapper: title + description + card body. */
 export function Section({ id, title, description, children }: Props) {
   return (
-    <section id={`section-${id}`} aria-label={title} className="scroll-mt-6 rounded-xl border border-zinc-300 bg-zinc-100/60">
+    <section id={`section-${id}`} aria-label={title} className="scroll-mt-6 rounded-xl border border-zinc-200 bg-white">
       <div className="border-b border-zinc-300 px-5 py-4">
-        <h2 className="text-base font-bold text-black">{title}</h2>
+        <h2 className="text-base font-semibold text-black">{title}</h2>
         <p className="mt-0.5 text-sm text-black">{description}</p>
       </div>
       <div className="space-y-4 px-5 py-4">{children}</div>

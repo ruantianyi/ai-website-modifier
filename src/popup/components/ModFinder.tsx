@@ -107,9 +107,9 @@ export function ModFinder({ site, onApply }: ModFinderProps) {
   }
 
   return (
-    <section aria-label="Find a public mod" className="space-y-2">
+    <section aria-label="Find a public mod" className="space-y-2 rounded-2xl border border-zinc-200 p-3">
       <div className="flex items-center justify-between">
-        <label htmlFor="modfinder-query" className="text-xs font-semibold uppercase tracking-wide text-black">
+        <label htmlFor="modfinder-query" className="text-sm font-semibold text-black">
           {site ? `Find a public mod for ${site}` : 'Find a public mod'}
         </label>
       </div>
@@ -129,7 +129,7 @@ export function ModFinder({ site, onApply }: ModFinderProps) {
           if (e.key === 'Enter' && !busy) void handleFind();
         }}
         placeholder={site ? `e.g. dark minimal theme for ${site}…` : 'e.g. dark minimal theme…'}
-        className="w-full rounded-lg border border-zinc-400 bg-zinc-100 p-2 text-sm text-black placeholder:text-zinc-500 focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500"
+        className="w-full rounded-lg border border-zinc-300 bg-white p-2 text-sm text-black placeholder:text-zinc-500 focus:border-zinc-950 focus:outline-none"
       />
 
       <div className="flex gap-2">
@@ -137,7 +137,7 @@ export function ModFinder({ site, onApply }: ModFinderProps) {
           type="button"
           onClick={() => void handleFind()}
           disabled={busy}
-          className="rounded-lg bg-violet-600 px-4 py-1.5 text-sm font-semibold text-white shadow hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-40"
+          className="rounded-full bg-zinc-950 px-4 py-1.5 text-sm font-semibold text-white hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-40"
         >
           {searching ? 'Searching…' : 'Find'}
         </button>
@@ -146,7 +146,7 @@ export function ModFinder({ site, onApply }: ModFinderProps) {
           onClick={() => void handleAiPick()}
           disabled={busy}
           title="Ask AI to find and pick the best public mod"
-          className="rounded-lg border border-violet-600/60 px-4 py-1.5 text-sm font-semibold text-black hover:bg-violet-600/20 hover:text-black disabled:cursor-not-allowed disabled:opacity-40"
+          className="rounded-full border border-zinc-300 px-4 py-1.5 text-sm font-semibold text-black hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
         >
           {aiPicking ? 'AI picking…' : 'AI pick'}
         </button>
@@ -159,7 +159,7 @@ export function ModFinder({ site, onApply }: ModFinderProps) {
       )}
 
       {aiReason && aiPickId && (
-        <p role="status" className="rounded-lg border border-violet-600/40 bg-violet-100 px-2 py-1 text-xs text-black">
+        <p role="status" className="rounded-lg border border-zinc-300 bg-zinc-100 px-2 py-1 text-xs text-black">
           AI pick: {aiReason}
         </p>
       )}
@@ -176,13 +176,13 @@ export function ModFinder({ site, onApply }: ModFinderProps) {
         <p className="text-xs text-black">Apply previews the design - press Save in the main panel to keep it.</p>
         <ul className="space-y-2">
           {results.map((mod) => (
-            <li key={mod.id} className="rounded-lg border border-zinc-400/60 bg-zinc-100 p-2">
+            <li key={mod.id} className="rounded-xl border border-zinc-200 bg-zinc-50 p-2">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium text-black">
                     {mod.title}
                     {mod.id === aiPickId && (
-                      <span className="ml-2 rounded bg-violet-600/30 px-1.5 py-0.5 text-[10px] font-semibold text-black">
+                      <span className="ml-2 rounded bg-zinc-950 px-1.5 py-0.5 text-[10px] font-semibold text-white">
                         AI pick
                       </span>
                     )}
@@ -205,7 +205,7 @@ export function ModFinder({ site, onApply }: ModFinderProps) {
                     type="button"
                     onClick={() => void handleApply(mod)}
                     disabled={applyingId === mod.id}
-                    className="rounded-md bg-violet-600 px-2 py-1 text-xs font-semibold text-white hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="rounded-full bg-zinc-950 px-2.5 py-1 text-xs font-semibold text-white hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     {applyingId === mod.id ? 'Applying…' : appliedId === mod.id ? 'Previewing - Save to keep it' : 'Apply'}
                   </button>

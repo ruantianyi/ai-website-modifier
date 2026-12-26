@@ -1932,26 +1932,7 @@ async function persistPanelTabs(): Promise<void> {
   }
 }
 
-/** Enable (user opened here) or disable the panel for one tab. Never opens. */
-async function applyPanelState(tabId: number): Promise<void> {
-  const { chromeApi } = extNs();
-  const sidePanel = chromeApi?.sidePanel;
-  if (!sidePanel) return;
-  try {
-    const ids = await loadPanelTabs();
-    if (ids.has(tabId)) {
-      if (typeof sidePanel.setOptions === 'function') {
-        await sidePanel.setOptions({ tabId, path: 'sidepanel.html', enabled: true });
-      }
-    } else if (typeof sidePanel.setOptions === 'function') {
-      await sidePanel.setOptions({ tabId, enabled: false });
-    }
-  } catch {
-    /* per-tab state is best-effort — never break other listeners */
-  }
-}
-
-/** User clicked the toolbar icon (or Ctrl+Shift+E): open the panel on this tab. */
+/** Fallback only (browsers without setPanelBehavior): open on this tab. */
 async function openPanelForTab(tabId: number): Promise<void> {
   const { chromeApi } = extNs();
   const sidePanel = chromeApi?.sidePanel;
@@ -1986,17 +1967,18 @@ function init(): void {
 
   setRegenerateHandler(healRegenerate);
 
-  // Side panel (Chrome/Edge): per-tab. The user opens the panel on a tab
-  // via the toolbar icon (or Ctrl+Shift+E); switching to another tab hides
-  // it, switching back restores it. openPanelOnActionClick stays false so
-  // action.onClicked fires and we can open the panel for that tab only.
-  // Guarded — never throws on Firefox (no sidePanel: keeps popup) or
-  // unsupported Chromium builds.
+  // Side panel (Chrome/Edge): the browser itself opens it on toolbar click.
+  // openPanelOnActionClick MUST be true: calling sidePanel.open() after an
+  // await loses the user gesture in Edge and the click silently does nothing
+  // (users had to right-click > Open sidebar). Trade-off: the panel is
+  // window-level like Chrome's Gemini panel instead of per-tab; the panel
+  // content re-reads the active tab when the user switches tabs.
+  // Guarded — never throws on Firefox (no sidePanel: keeps popup).
   try {
     const setBehavior = chromeApi?.sidePanel?.setPanelBehavior;
     if (typeof setBehavior === 'function') {
       void Promise.resolve(
-        setBehavior.call(chromeApi.sidePanel, { openPanelOnActionClick: false }),
+        setBehavior.call(chromeApi.sidePanel, { openPanelOnActionClick: true }),
       ).catch(() => undefined);
     }
   } catch {
@@ -2067,9 +2049,8 @@ function init(): void {
   try {
     tabs?.onActivated?.addListener((info: { tabId: number }) => {
       void refreshBadge(info.tabId).catch(() => undefined);
-      // Per-tab panel: enable where the user opened it, disable elsewhere.
-      // Never opens — Chrome restores an open per-tab panel on its own.
-      void applyPanelState(info.tabId).catch(() => undefined);
+      // Panel is window-level (native openPanelOnActionClick); the open
+      // panel re-reads the active tab itself on activation.
     });
   } catch {
     /* ignore */

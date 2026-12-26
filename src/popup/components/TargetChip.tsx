@@ -16,7 +16,7 @@ export function TargetChip({ target, picking, disabled, onPick, onClear }: Targe
         onClick={onPick}
         disabled={disabled || picking}
         title="Click an element on the page to target it (the popup will close, then reopen to continue)"
-        className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-zinc-400 bg-zinc-100/60 px-2 py-2 text-xs font-medium text-black hover:border-violet-500 hover:text-black focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+        className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-zinc-400 bg-zinc-100/60 px-2 py-2 text-xs font-medium text-black hover:border-zinc-950 hover:text-black focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
       >
         <span aria-hidden="true">⌖</span>
         {picking ? 'Opening picker…' : 'Pick element on page'}
@@ -24,7 +24,7 @@ export function TargetChip({ target, picking, disabled, onPick, onClear }: Targe
     );
   }
   return (
-    <div className="flex items-center gap-1.5 rounded-lg border border-violet-500/40 bg-violet-500/10 px-2 py-1.5">
+    <div className="flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-zinc-100 px-2 py-1.5">
       <span aria-hidden="true" className="text-black">
         ⌖
       </span>

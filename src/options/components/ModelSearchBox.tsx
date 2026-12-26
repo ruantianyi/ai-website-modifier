@@ -125,7 +125,7 @@ export function ModelSearchBox(props: ModelSearchBoxProps) {
             setOpen(false);
           }
         }}
-        className="w-full rounded-lg border border-zinc-400 bg-white px-2.5 py-1.5 font-mono text-xs text-black placeholder:text-zinc-500 focus:border-violet-500 focus:outline-none"
+        className="w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-2 font-mono text-xs text-black placeholder:text-zinc-500 focus:border-zinc-950 focus:outline-none"
       />
       {open && matches.length > 0 && (
         <ul
@@ -145,7 +145,7 @@ export function ModelSearchBox(props: ModelSearchBoxProps) {
                 }}
                 onMouseEnter={() => setHighlight(i)}
                 className={`flex w-full flex-col items-start gap-0.5 px-2.5 py-1.5 text-left ${
-                  i === safeHighlight ? 'bg-violet-600/30' : 'hover:bg-zinc-200'
+                  i === safeHighlight ? 'bg-zinc-100' : 'hover:bg-zinc-200'
                 }`}
               >
                 <span className="font-mono text-xs text-black">{m.id}</span>

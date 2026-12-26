@@ -4,7 +4,7 @@
 
 :root {
   color-scheme: light;
-  --awm-accent: #8b5cf6;
+  --awm-accent: #09090b;
 }
 
 html,
@@ -26,16 +26,17 @@ body {
 }
 
 ::selection {
-  background: rgba(139, 92, 246, 0.4);
+  background: #18181b;
+  color: #fff;
 }
 
 :focus-visible {
-  outline: 2px solid #8b5cf6;
+  outline: 2px solid #09090b;
   outline-offset: 1px;
 }
 
 textarea {
-  resize: vertical;
+  resize: none;
 }
 
 textarea:disabled,
@@ -48,7 +49,7 @@ button:disabled {
 }
 
 .awm-scroll::-webkit-scrollbar-thumb {
-  background: #a1a1aa;
+  background: #d4d4d8;
   border-radius: 4px;
 }
 

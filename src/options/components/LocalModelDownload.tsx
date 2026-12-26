@@ -71,7 +71,7 @@ export function LocalModelDownload({ modelId, backend, sizeMB, nanoStatus, onUse
           <button
             type="button"
             onClick={onUseDownloadable}
-            className="mt-1.5 rounded-lg bg-violet-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-violet-500"
+            className="mt-1.5 rounded-full bg-zinc-950 px-3 py-1.5 text-sm font-semibold text-white hover:bg-zinc-800"
           >
             Use a free downloadable model instead
           </button>
@@ -134,7 +134,7 @@ export function LocalModelDownload({ modelId, backend, sizeMB, nanoStatus, onUse
           type="button"
           onClick={start}
           disabled={state === 'downloading' || state === 'done'}
-          className="flex-1 rounded-lg bg-violet-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-violet-500 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-500"
+          className="flex-1 rounded-full bg-zinc-950 px-3 py-1.5 text-sm font-semibold text-white hover:bg-zinc-800 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-500"
         >
           {label}
         </button>
@@ -158,7 +158,7 @@ export function LocalModelDownload({ modelId, backend, sizeMB, nanoStatus, onUse
             aria-valuenow={progress.percent}
           >
             <div
-              className="h-full rounded-full bg-violet-500 transition-[width]"
+              className="h-full rounded-full bg-zinc-950 transition-[width]"
               style={{ width: `${Math.max(0, Math.min(100, progress.percent))}%` }}
             />
           </div>

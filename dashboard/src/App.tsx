@@ -437,8 +437,8 @@ export default function App(): JSX.Element {
                 )}
                 <div className="meta">
                   <span>{d.css.length.toLocaleString()} chars CSS</span>
-                  {d.js && <span>🔒 +private JS</span>}
-                  {d.cloudId && <span title={d.cloudId}>☁ published</span>}
+                  {d.js && <span>private JS</span>}
+                  {d.cloudId && <span title={d.cloudId}>published</span>}
                 </div>
                 <div className="row">
                   <button onClick={() => installLocal(d)}>Install ↓</button>
@@ -968,7 +968,7 @@ function EditorModal(props: {
           />
         </div>
         <div className="field">
-          <label>🔒 Private JS — never uploaded, stays on this device</label>
+          <label>Private JS — never uploaded, stays on this device</label>
           <textarea
             className="code" rows={4} spellCheck={false} placeholder="// optional private script"
             value={d.js ?? ''} onChange={(e) => set({ js: e.target.value })}

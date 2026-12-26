@@ -15,7 +15,7 @@ interface Props {
  */
 export function FeatureModelPicker({ label, value, onChange }: Props) {
   return (
-    <div className="rounded-lg border border-zinc-300 bg-white p-3">
+    <div className="rounded-lg p-3">
       <p className="text-sm font-medium text-black">{label}</p>
       <div className="mt-2">
         <Select

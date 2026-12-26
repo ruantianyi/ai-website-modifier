@@ -109,7 +109,7 @@ export function AppearanceSection({ settings, update }: Props) {
         }
       />
 
-      <div className="rounded-lg border border-zinc-300 bg-white p-3">
+      <div className="rounded-lg p-3">
         <p className="text-sm font-medium text-black">Preview</p>
         <div className="mt-2 flex items-center gap-2">
           <span

@@ -41,9 +41,7 @@ import {
 import { classifyPrompt } from './intent';
 import { ModelPicker } from './components/ModelPicker';
 import { PromptBox } from './components/PromptBox';
-import { ModeToggle } from './components/ModeToggle';
 import { TargetChip } from './components/TargetChip';
-import { GenerateBar } from './components/GenerateBar';
 import { SafetyPanel } from './components/SafetyPanel';
 import { HistoryDropdown } from './components/HistoryDropdown';
 import { AllowlistToggle } from './components/AllowlistToggle';
@@ -59,10 +57,16 @@ interface Notice {
   text: string;
 }
 
+interface ChatMessage {
+  id: number;
+  role: 'user' | 'assistant';
+  text: string;
+}
+
 const NOTICE_STYLES: Record<Notice['kind'], string> = {
   error: 'border-red-500/40 bg-red-500/10 text-black',
-  success: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200',
-  info: 'border-sky-500/40 bg-sky-500/10 text-sky-200',
+  success: 'border-emerald-500/40 bg-emerald-500/10 text-black',
+  info: 'border-zinc-300 bg-zinc-100 text-black',
 };
 
 function NoticeText({ text }: { text: string }) {
@@ -109,6 +113,13 @@ export function App() {
   const [target, setTarget] = useState<PickedTarget | null>(null);
   const [picking, setPicking] = useState(false);
 
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const msgId = useRef(1);
+  const lastSentRef = useRef('');
+  const tabIdRef = useRef<number | null>(null);
+
   const [generating, setGenerating] = useState(false);
   const [genProgress, setGenProgress] = useState<{ percent: number; status: string } | null>(null);
   const [cancelling, setCancelling] = useState(false);
@@ -134,6 +145,12 @@ export function App() {
   const [notice, setNotice] = useState<Notice | null>(null);
   const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const pushMessage = (role: ChatMessage['role'], text: string): void => {
+    const id = msgId.current;
+    msgId.current += 1;
+    setMessages((prev) => [...prev, { id, role, text }]);
+  };
+
   useEffect(() => {
     let cancelled = false;
     const boot = async (): Promise<void> => {
@@ -147,6 +164,7 @@ export function App() {
           return;
         }
         setTab(activeTab);
+        tabIdRef.current = activeTab.id;
         const key = siteKeyForUrl(activeTab.url);
         setSite(key);
         const [pendingTarget, authStatus, draft, engine] = await Promise.all([
@@ -192,6 +210,77 @@ export function App() {
     };
   }, [bootAttempt]);
 
+  useEffect(() => {
+    let cleanup: (() => void) | undefined;
+    try {
+      const g = globalThis as unknown as {
+        chrome?: {
+          tabs?: {
+            onActivated?: {
+              addListener?: (cb: (info: { tabId: number }) => void) => void;
+              removeListener?: (cb: (info: { tabId: number }) => void) => void;
+            };
+            onUpdated?: {
+              addListener?: (cb: (tabId: number, info: { status?: string; url?: string }) => void) => void;
+              removeListener?: (cb: (tabId: number, info: { status?: string; url?: string }) => void) => void;
+            };
+          };
+        };
+      };
+      const tabs = g.chrome?.tabs;
+      if (!tabs) return undefined;
+      const onAct = (info: { tabId: number }): void => {
+        if (info.tabId !== tabIdRef.current) {
+          tabIdRef.current = info.tabId;
+          setMessages([]);
+          setResult(null);
+          setPreviewOn(false);
+          setBootAttempt((n) => n + 1);
+        }
+      };
+      const onUpd = (tabId: number, info: { status?: string; url?: string }): void => {
+        if (info.status === 'complete' && info.url && tabId !== tabIdRef.current) {
+          tabIdRef.current = tabId;
+          setMessages([]);
+          setResult(null);
+          setPreviewOn(false);
+          setBootAttempt((n) => n + 1);
+        }
+      };
+      try {
+        tabs.onActivated?.addListener?.(onAct);
+      } catch {
+        /* listener unavailable */
+      }
+      try {
+        tabs.onUpdated?.addListener?.(onUpd);
+      } catch {
+        /* listener unavailable */
+      }
+      cleanup = (): void => {
+        try {
+          tabs.onActivated?.removeListener?.(onAct);
+        } catch {
+          /* ignore */
+        }
+        try {
+          tabs.onUpdated?.removeListener?.(onUpd);
+        } catch {
+          /* ignore */
+        }
+      };
+    } catch {
+      /* tabs API unavailable */
+    }
+    return () => {
+      try {
+        cleanup?.();
+      } catch {
+        /* ignore */
+      }
+    };
+  }, []);
+
   const handlePromptChange = (value: string): void => {
     setPrompt(value);
     if (!site) return;
@@ -228,9 +317,34 @@ export function App() {
     void clearPendingTarget().catch(() => undefined);
   };
 
-  const handleGenerate = async (): Promise<boolean> => {
+  const handleNewChat = (): void => {
+    if (generating) return;
+    setMessages([]);
+    setPrompt('');
+    lastSentRef.current = '';
+    if (site) {
+      if (draftTimer.current) clearTimeout(draftTimer.current);
+      void saveDraft(site, '').catch(() => undefined);
+    }
+    if (tab && previewOn) {
+      void clearPreview(tab.id).catch(() => undefined);
+    }
+    setResult(null);
+    setPreviewOn(false);
+    setNotice(null);
+  };
+
+  const chooseScope = (next: ScopeMode): void => {
+    handleModeChange(next);
+    if (next === 'element' && !target) {
+      void handlePick();
+    }
+    setMenuOpen(false);
+  };
+
+  const handleGenerate = async (text: string): Promise<boolean> => {
     if (!tab || !site || generating) return false;
-    const trimmed = prompt.trim();
+    const trimmed = text.trim();
     if (trimmed.length < 3) {
       setNotice({ kind: 'error', text: 'Describe the look in a few words first.' });
       return false;
@@ -289,6 +403,7 @@ export function App() {
       try {
         await setPreview(tab.id, generated.css, generated.js);
         setPreviewOn(true);
+        pushMessage('assistant', generated.explanation || 'Done — preview is showing on the page.');
         ok = true;
       } catch (previewErr) {
         setPreviewOn(false);
@@ -327,6 +442,7 @@ export function App() {
     if (!tab) return;
     try {
       await startAutoBrowse({ goal, startUrl: tab.url });
+      pushMessage('assistant', doneText);
       setNotice({ kind: 'success', text: doneText });
       setView('browse');
     } catch (err) {
@@ -342,23 +458,52 @@ export function App() {
         setNotice({ kind: 'error', text: 'Describe the browsing goal first.' });
         return;
       }
+      pushMessage('user', trimmed);
+      lastSentRef.current = trimmed;
+      setPrompt('');
+      if (site) void saveDraft(site, '').catch(() => undefined);
       await runBrowse(trimmed, 'Auto Browse started in its own tab group.');
       return;
     }
     if (taskMode === 'modify') {
-      await handleGenerate();
+      if (trimmed.length < 3) {
+        setNotice({ kind: 'error', text: 'Describe the look in a few words first.' });
+        return;
+      }
+      if (mode === 'element' && !target) {
+        setNotice({ kind: 'error', text: 'Pick an element first, or switch to Whole page mode.' });
+        return;
+      }
+      pushMessage('user', trimmed);
+      lastSentRef.current = trimmed;
+      setPrompt('');
+      if (site) void saveDraft(site, '').catch(() => undefined);
+      await handleGenerate(trimmed);
+      return;
+    }
+    if (trimmed.length < 3) {
+      const { intent } = classifyPrompt(trimmed);
+      if (intent === 'browse') {
+        setNotice({ kind: 'error', text: 'Describe the browsing goal first.' });
+      } else {
+        setNotice({ kind: 'error', text: 'Describe the look in a few words first.' });
+      }
       return;
     }
     const { intent } = classifyPrompt(trimmed);
     if (intent === 'browse') {
-      if (trimmed.length < 3) {
-        setNotice({ kind: 'error', text: 'Describe the browsing goal first.' });
-        return;
-      }
+      pushMessage('user', trimmed);
+      lastSentRef.current = trimmed;
+      setPrompt('');
+      if (site) void saveDraft(site, '').catch(() => undefined);
       await runBrowse(trimmed, 'Auto picked: Auto Browse.');
       return;
     }
-    const modified = await handleGenerate();
+    pushMessage('user', trimmed);
+    lastSentRef.current = trimmed;
+    setPrompt('');
+    if (site) void saveDraft(site, '').catch(() => undefined);
+    const modified = await handleGenerate(trimmed);
     if (!modified) return;
     if (intent === 'both') {
       await runBrowse(trimmed, 'Auto picked: both - restyled this page, then started Auto Browse.');
@@ -392,7 +537,7 @@ export function App() {
       const version = await saveDesign({
         site,
         tabId: tab.id,
-        prompt: prompt.trim(),
+        prompt: (lastSentRef.current || prompt).trim(),
         mode,
         selector: target?.selector,
         css: result.css,
@@ -532,20 +677,6 @@ export function App() {
   };
 
   const siteEnabled = siteState?.enabled ?? false;
-  const disabledReason = (() => {
-    if (generating || booting) return '';
-    if (prompt.trim().length < 3) return 'Write a prompt first - a restyle, a task, or both.';
-    if (siteState && !siteState.enabled) return 'This site is paused - turn it back on above to generate.';
-    if (mode === 'element' && target === null) return 'Pick an element on the page first.';
-    return '';
-  })();
-  const canGenerate =
-    site !== undefined &&
-    siteEnabled &&
-    prompt.trim().length >= 3 &&
-    (mode === 'page' || target !== null) &&
-    !generating &&
-    !booting;
   const controlsDisabled = booting || site === undefined;
   const canSend =
     site !== undefined &&
@@ -554,38 +685,216 @@ export function App() {
     (taskMode !== 'modify' || mode === 'page' || target !== null) &&
     !generating &&
     !booting;
+  const privacyLine = ((): string | null => {
+    if (!engineInfo) return null;
+    if (engineInfo.mode === 'local' || (engineInfo.mode === 'auto' && engineInfo.providers.length === 0)) {
+      return 'On-device model: nothing leaves this browser.';
+    }
+    const label = engineInfo.providers[0]?.label ?? engineInfo.providers[0]?.id ?? 'the cloud provider';
+    return `Online model: page content can be sent to ${label}.`;
+  })();
+  const menuItemClass =
+    'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-black hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50';
+
+  const renderChatTranscript = (): React.ReactNode => (
+    <div className="awm-scroll flex-1 space-y-2.5 overflow-y-auto px-3 py-2.5">
+      {site && siteState && !siteState.enabled && (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm text-black">
+          <span className="min-w-0 truncate">Paused on {site}</span>
+          <button
+            type="button"
+            onClick={() => void handleToggleSite(true)}
+            disabled={siteBusy}
+            className="shrink-0 text-sm font-medium text-black underline underline-offset-2 hover:opacity-70 disabled:opacity-50"
+          >
+            Turn on
+          </button>
+        </div>
+      )}
+      {messages.length === 0 && !generating ? (
+        <div className="flex flex-col items-center px-2 pb-2 pt-8 text-center">
+          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-zinc-950">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="white" aria-hidden="true">
+              <path d="M12 2c.6 5.4 3 7.8 8.5 8.4-5.5.6-7.9 3-8.5 8.4-.6-5.4-3-7.8-8.5-8.4 5.5-.6 7.9-3 8.5-8.4z" />
+              <path d="M19 2c.3 2.3 1.3 3.3 3.6 3.6-2.3.3-3.3 1.3-3.6 3.6-.3-2.3-1.3-3.3-3.6-3.6 2.3-.3 3.3-1.3 3.6-3.6z" />
+            </svg>
+          </span>
+          <h2 className="mt-3 text-lg font-semibold text-black">
+            What should I change on {site ?? 'this page'}?
+          </h2>
+          <p className="mt-1 text-sm text-black">Describe a look, or ask me to do something on this site.</p>
+          <div className="mt-4 w-full space-y-2">
+            {SUGGESTION_CHIPS.map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                onClick={() => handlePromptChange(chip)}
+                disabled={controlsDisabled || generating}
+                className="block w-full rounded-xl border border-zinc-200 px-3 py-2.5 text-left text-sm text-black hover:bg-zinc-50 disabled:opacity-50"
+              >
+                {chip}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <>
+          {messages.map((message) =>
+            message.role === 'user' ? (
+              <div key={message.id} className="flex justify-end">
+                <div className="max-w-[85%] rounded-2xl bg-zinc-100 px-3 py-2 text-sm text-black">
+                  {message.text}
+                </div>
+              </div>
+            ) : (
+              <div key={message.id} className="flex justify-start">
+                <div className="max-w-[90%] rounded-2xl border border-zinc-200 bg-white px-3 py-2 text-sm text-black">
+                  {message.text}
+                </div>
+              </div>
+            ),
+          )}
+          {generating && (
+            <div className="flex justify-start">
+              <div className="flex max-w-[90%] items-center gap-2 rounded-2xl border border-zinc-200 bg-white px-3 py-2">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-zinc-950">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="white" aria-hidden="true">
+                    <path d="M12 2c.6 5.4 3 7.8 8.5 8.4-5.5.6-7.9 3-8.5 8.4-.6-5.4-3-7.8-8.5-8.4 5.5-.6 7.9-3 8.5-8.4z" />
+                  </svg>
+                </span>
+                <span className="flex items-center gap-1" aria-hidden="true">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-zinc-950" />
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-zinc-950" />
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-zinc-950" />
+                </span>
+                {genProgress && (
+                  <span className="text-xs font-medium text-black">{genProgress.percent}%</span>
+                )}
+              </div>
+            </div>
+          )}
+          {result && !generating && (
+            <>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void handlePreviewChange(!previewOn)}
+                  disabled={previewBusy || result.css.trim().length === 0}
+                  aria-pressed={previewOn}
+                  className={`rounded-full border px-3 py-1.5 text-xs font-medium disabled:opacity-50 ${
+                    previewOn
+                      ? 'border-zinc-950 bg-zinc-950 text-white'
+                      : 'border-zinc-300 text-black hover:bg-zinc-100'
+                  }`}
+                >
+                  {previewOn ? 'Preview off' : 'Preview on'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleSave()}
+                  disabled={saving}
+                  className="rounded-full border border-zinc-300 px-3 py-1.5 text-xs font-medium text-black hover:bg-zinc-100 disabled:opacity-50"
+                >
+                  {saving ? 'Saving…' : 'Save'}
+                </button>
+                {versions.length > 0 && site !== undefined && (
+                  <button
+                    type="button"
+                    onClick={() => void handleUndo()}
+                    disabled={undoing}
+                    className="rounded-full border border-zinc-300 px-3 py-1.5 text-xs font-medium text-black hover:bg-zinc-100 disabled:opacity-50"
+                  >
+                    {undoing ? 'Undoing…' : 'Undo'}
+                  </button>
+                )}
+              </div>
+              {result.model && (
+                <p className="text-[11px] text-black">Generated with {result.model}</p>
+              )}
+              <SafetyPanel result={result} />
+            </>
+          )}
+        </>
+      )}
+      {mode === 'element' && messages.length > 0 && (
+        <TargetChip
+          target={target}
+          picking={picking}
+          disabled={controlsDisabled || generating}
+          onPick={() => void handlePick()}
+          onClear={handleClearTarget}
+        />
+      )}
+    </div>
+  );
 
   return (
     <div className="flex h-full w-full flex-col bg-white text-black">
-      <header className="flex items-center justify-between gap-2 border-b border-zinc-300 px-3 py-2">
+      <header className="flex h-[52px] shrink-0 items-center justify-between gap-2 border-b border-zinc-200 px-3">
         <div className="flex min-w-0 items-center gap-2">
-          {view !== 'home' && (
+          {view !== 'home' ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setView('home')}
+                aria-label="Back to home"
+                title="Back to home"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-black hover:bg-zinc-100"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M15 6l-6 6 6 6" />
+                </svg>
+              </button>
+              <div className="min-w-0">
+                <h1 className="truncate text-sm font-semibold leading-tight">{VIEW_TITLES[view]}</h1>
+                <p className="truncate font-mono text-[11px] text-black">{site ?? 'Not a web page'}</p>
+              </div>
+            </>
+          ) : (
+            <>
+              <span
+                aria-hidden="true"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] bg-zinc-950 text-sm font-bold text-white"
+              >
+                AI
+              </span>
+              <div className="min-w-0">
+                <h1 className="truncate text-sm font-semibold leading-tight">AI Website Modifier</h1>
+                <p className="truncate font-mono text-[11px] text-black">{site ?? 'Not a web page'}</p>
+              </div>
+            </>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <AuthChip status={auth} loading={booting} onSignIn={openOptionsPage} />
+          {view === 'chat' && (
             <button
               type="button"
-              onClick={() => setView('home')}
-              aria-label="Back to home"
-              className="shrink-0 rounded-md px-1.5 py-1 text-xs font-semibold text-black hover:bg-zinc-200"
+              onClick={handleNewChat}
+              disabled={generating}
+              aria-label="New chat"
+              title="New chat"
+              className="flex h-8 w-8 items-center justify-center rounded-full text-black hover:bg-zinc-100 disabled:opacity-50"
             >
-              ← Home
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="4" y="4" width="16" height="16" rx="4" />
+                <path d="M12 8v8M8 12h8" />
+              </svg>
             </button>
           )}
-          <div className="min-w-0">
-            <h1 className="text-sm font-bold leading-tight">
-              {view === 'home' ? 'AI Website Modifier' : VIEW_TITLES[view]}
-            </h1>
-            <p className="truncate font-mono text-[11px] text-black">{site ?? 'Not a web page'}</p>
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <AuthChip status={auth} loading={booting} onSignIn={openOptionsPage} />
           <button
             type="button"
             onClick={openOptionsPage}
             aria-label="Open settings"
             title="Open settings"
-            className="rounded-md px-1.5 py-1 text-sm text-black hover:bg-zinc-200 hover:text-black"
+            className="flex h-8 w-8 items-center justify-center rounded-full text-black hover:bg-zinc-100"
           >
-            <span aria-hidden="true">⚙</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              <path d="M4 7h6M18 7h2M4 17h12M20 17h0M4 12h2M10 12h10" />
+              <circle cx="14" cy="7" r="2.2" />
+              <circle cx="8" cy="12" r="2.2" />
+              <circle cx="18" cy="17" r="2.2" />
+            </svg>
           </button>
         </div>
       </header>
@@ -621,7 +930,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => setBootAttempt((n) => n + 1)}
-                className="mt-2 rounded-md bg-zinc-200 px-3 py-1.5 text-xs font-medium text-black hover:bg-zinc-700"
+                className="mt-2 rounded-full bg-zinc-950 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800"
               >
                 Retry
               </button>
@@ -635,26 +944,63 @@ export function App() {
                 AI ad detection is on: page screenshots are sent online on sites you visit.
               </p>
             )}
+            <h2 className="px-1 text-lg font-semibold text-black">What would you like to do?</h2>
             <button
               type="button"
               onClick={() => setView('chat')}
-              className="block w-full rounded-xl border border-zinc-300 bg-zinc-100 px-4 py-3 text-left text-xs text-black"
+              className="flex w-full items-center gap-3 rounded-2xl border border-zinc-200 px-3.5 py-3 text-left hover:bg-zinc-50"
             >
-              Chat - restyle this page
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-black">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+                </svg>
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium text-black">Chat</span>
+                <span className="block text-xs text-black">Restyle this page</span>
+              </span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-black">
+                <path d="M9 6l6 6-6 6" />
+              </svg>
             </button>
             <button
               type="button"
               onClick={() => setView('browse')}
-              className="block w-full rounded-xl border border-zinc-300 bg-zinc-100 px-4 py-3 text-left text-xs text-black"
+              className="flex w-full items-center gap-3 rounded-2xl border border-zinc-200 px-3.5 py-3 text-left hover:bg-zinc-50"
             >
-              Auto Browse - AI does a task for you
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-black">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M4 4l7 17 2.5-7.5L21 11 4 4z" />
+                </svg>
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium text-black">Auto Browse</span>
+                <span className="block text-xs text-black">AI does a task for you</span>
+              </span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-black">
+                <path d="M9 6l6 6-6 6" />
+              </svg>
             </button>
             <button
               type="button"
               onClick={() => setView('looks')}
-              className="block w-full rounded-xl border border-zinc-300 bg-zinc-100 px-4 py-3 text-left text-xs text-black"
+              className="flex w-full items-center gap-3 rounded-2xl border border-zinc-200 px-3.5 py-3 text-left hover:bg-zinc-50"
             >
-              Find a look - designs other people made
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-black">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                  <rect x="14" y="3" width="7" height="7" rx="1.5" />
+                  <rect x="3" y="14" width="7" height="7" rx="1.5" />
+                  <rect x="14" y="14" width="7" height="7" rx="1.5" />
+                </svg>
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium text-black">Find a look</span>
+                <span className="block text-xs text-black">Designs other people made</span>
+              </span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-black">
+                <path d="M9 6l6 6-6 6" />
+              </svg>
             </button>
             {site ? (
               <>
@@ -670,6 +1016,28 @@ export function App() {
                     ? 'A saved style is active on this site.'
                     : 'No saved style on this site yet.'}
                 </p>
+                <div className="rounded-2xl border border-zinc-200 p-3.5">
+                  <p className="text-sm font-medium text-black">This site</p>
+                  <dl className="mt-2 space-y-1.5 text-sm text-black">
+                    <div className="flex items-center justify-between gap-2">
+                      <dt>Saved style</dt>
+                      <dd className="font-medium">{siteState?.hasActiveStyle ? 'Active' : 'None yet'}</dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <dt>Versions saved</dt>
+                      <dd className="font-medium">{versions.length}</dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <dt>Chat model</dt>
+                      <dd className="font-medium">
+                        {engineInfo ? (engineInfo.mode === 'local' ? 'On-device' : engineInfo.mode === 'cloud' ? 'Online (API key)' : 'Auto') : '…'}
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+                <p className="px-1 text-xs leading-relaxed text-black">
+                  Tip: open Chat and just say what you want — “make it dark” restyles the page, “find a cheap flight” starts Auto Browse. Auto mode figures out which one you mean.
+                </p>
               </>
             ) : (
               <p className="rounded-lg border border-zinc-300 bg-white p-2.5 text-xs text-black">
@@ -678,7 +1046,7 @@ export function App() {
               </p>
             )}
             {site && siteState && !siteState.enabled && (
-              <p className="rounded-lg border border-sky-500/40 bg-sky-500/10 p-2 text-xs text-sky-200">
+              <p className="rounded-lg border border-zinc-200 bg-zinc-50 p-2 text-xs text-black">
                 Paused on {site} — enable above to generate or preview.
               </p>
             )}
@@ -709,126 +1077,152 @@ export function App() {
           </div>
         ) : (
           <div className="flex min-h-0 flex-1 flex-col">
-            <div className="awm-scroll flex-1 space-y-2.5 overflow-y-auto px-3 py-2.5">
-              {site ? (
-                <>
-                  <AllowlistToggle
-                    site={site}
-                    checked={siteState?.enabled ?? true}
-                    disabled={booting}
-                    busy={siteBusy}
-                    onToggle={(enabled) => void handleToggleSite(enabled)}
+            {renderChatTranscript()}
+            <div className="sticky bottom-0 border-t border-zinc-200 bg-white p-2.5">
+              {historyOpen && (
+                <div className="mb-2 rounded-xl border border-zinc-200 bg-white p-2">
+                  <HistoryDropdown
+                    versions={versions}
+                    disabled={controlsDisabled}
+                    restoringId={restoringId}
+                    onRestore={(version) => void handleRestore(version)}
                   />
-                  <p className="-mt-1.5 text-[11px] text-black">
-                    {siteState?.hasActiveStyle
-                      ? 'A saved style is active on this site.'
-                      : 'No saved style on this site yet.'}
-                  </p>
-                </>
-              ) : (
-                <p className="rounded-lg border border-zinc-300 bg-white p-2.5 text-xs text-black">
-                  Open any website to start restyling. The popup only runs on http(s) pages —
-                  not on browser settings or the new-tab page.
-                </p>
-              )}
-              {site && siteState && !siteState.enabled && (
-                <p className="rounded-lg border border-sky-500/40 bg-sky-500/10 p-2 text-xs text-sky-200">
-                  Paused on {site} — enable above to generate or preview.
-                </p>
-              )}
-
-              <ModeToggle mode={mode} disabled={controlsDisabled || generating} onChange={handleModeChange} />
-              {mode === 'element' && (
-                <TargetChip
-                  target={target}
-                  picking={picking}
-                  disabled={controlsDisabled || generating}
-                  onPick={() => void handlePick()}
-                  onClear={handleClearTarget}
-                />
-              )}
-              {result && (result.explanation || result.model) && (
-                <div className="rounded-lg border border-zinc-300 bg-white p-2">
-                  {result.explanation && <p className="text-xs text-black">{result.explanation}</p>}
-                  <p className="mt-0.5 text-[11px] text-black">Generated with {result.model}</p>
                 </div>
               )}
-              <SafetyPanel result={result} />
-              <GenerateBar
-                hideGenerate
-                canGenerate={canGenerate}
-                disabledReason={disabledReason}
-                generating={generating}
-                progress={genProgress}
-                cancelling={cancelling}
-                hasResult={result !== null && result.css.trim().length > 0}
-                previewOn={previewOn}
-                previewBusy={previewBusy}
-                saving={saving}
-                canUndo={versions.length > 0 && site !== undefined}
-                undoing={undoing}
-                onGenerate={() => void handleGenerate()}
-                onCancel={() => void handleCancelGenerate()}
-                onPreviewChange={(showAfter) => void handlePreviewChange(showAfter)}
-                onSave={() => void handleSave()}
-                onUndo={() => void handleUndo()}
-              />
-              <HistoryDropdown
-                versions={versions}
-                disabled={controlsDisabled}
-                restoringId={restoringId}
-                onRestore={(version) => void handleRestore(version)}
-              />
-            </div>
-            <div className="sticky bottom-0 border-t border-zinc-300 bg-white p-2">
-              <div className="mb-1.5 flex flex-wrap gap-1.5">
-                {SUGGESTION_CHIPS.map((chip) => (
-                  <button
-                    key={chip}
-                    type="button"
-                    onClick={() => handlePromptChange(chip)}
-                    disabled={controlsDisabled || generating}
-                    className="rounded-full border border-zinc-300 bg-zinc-100 px-2.5 py-1 text-xs text-black disabled:opacity-50"
+              <div className="rounded-[20px] border border-zinc-300 px-3 pb-2 pt-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.06)] focus-within:border-zinc-950">
+                <PromptBox
+                  value={prompt}
+                  disabled={controlsDisabled || generating}
+                  onChange={handlePromptChange}
+                  onSubmit={() => void handleSend()}
+                />
+                <div className="mt-1.5 flex items-center gap-2">
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setMenuOpen((v) => !v)}
+                      aria-label="More options"
+                      aria-expanded={menuOpen}
+                      title="More options"
+                      className="flex h-9 w-9 items-center justify-center rounded-full border border-zinc-300 text-black hover:bg-zinc-100"
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                        <path d="M12 5v14M5 12h14" />
+                      </svg>
+                    </button>
+                    {menuOpen && (
+                      <>
+                        <button
+                          type="button"
+                          aria-label="Close options menu"
+                          onClick={() => setMenuOpen(false)}
+                          className="fixed inset-0 z-10 cursor-default bg-transparent"
+                        />
+                        <div className="absolute bottom-full left-0 z-20 mb-2 w-60 rounded-xl border border-zinc-200 bg-white p-1 shadow-lg">
+                          <button
+                            type="button"
+                            onClick={() => chooseScope('page')}
+                            className={menuItemClass}
+                          >
+                            <span>Scope: Whole page</span>
+                            <span aria-hidden="true" className="text-xs font-bold text-black">
+                              {mode === 'page' ? '✓' : ''}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => chooseScope('element')}
+                            className={menuItemClass}
+                          >
+                            <span>Scope: Single element</span>
+                            <span aria-hidden="true" className="text-xs font-bold text-black">
+                              {mode === 'element' ? '✓' : ''}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              void handlePick();
+                            }}
+                            disabled={mode !== 'element' || controlsDisabled || generating}
+                            className={menuItemClass}
+                          >
+                            <span>Pick element on page</span>
+                            <span aria-hidden="true" className="text-xs font-bold text-black" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setHistoryOpen((v) => !v);
+                              setMenuOpen(false);
+                            }}
+                            disabled={controlsDisabled}
+                            className={menuItemClass}
+                          >
+                            <span>Version history ({versions.length})</span>
+                            <span aria-hidden="true" className="text-xs font-bold text-black">
+                              {historyOpen ? '✓' : ''}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              void handleToggleSite(!siteEnabled);
+                            }}
+                            disabled={!site || siteBusy}
+                            className={menuItemClass}
+                          >
+                            <span>{siteEnabled ? 'Pause on this site' : 'Active on this site'}</span>
+                            <span aria-hidden="true" className="text-xs font-bold text-black">
+                              {siteEnabled ? '' : '✓'}
+                            </span>
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                  <ModelPicker />
+                  <select
+                    aria-label="Mode"
+                    value={taskMode}
+                    onChange={(e) => setTaskMode(e.target.value as TaskMode)}
+                    className="ml-auto border-0 bg-zinc-100 rounded-full px-2 py-1.5 text-xs font-medium text-black focus:outline-none"
                   >
-                    {chip}
+                    <option value="auto">Auto</option>
+                    <option value="modify">Modify website</option>
+                    <option value="browse">Auto Browse</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => void (generating ? handleCancelGenerate() : handleSend())}
+                    disabled={generating ? cancelling : !canSend}
+                    aria-label="Send"
+                    title={generating ? 'Cancel generation' : 'Send'}
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-zinc-950 text-white hover:bg-zinc-800 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-500"
+                  >
+                    {generating ? (
+                      <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+                        <rect x="1" y="1" width="10" height="10" rx="2" />
+                      </svg>
+                    ) : (
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M12 19V5M5 12l7-7 7 7" />
+                      </svg>
+                    )}
                   </button>
-                ))}
+                </div>
               </div>
-              <PromptBox
-                value={prompt}
-                disabled={controlsDisabled || generating}
-                onChange={handlePromptChange}
-                onSubmit={() => void handleSend()}
-              />
-              <div className="mt-1.5 flex items-center gap-2">
-                <ModelPicker />
-                <select
-                  aria-label="Mode"
-                  value={taskMode}
-                  onChange={(e) => setTaskMode(e.target.value as TaskMode)}
-                  className="ml-auto rounded-full border border-zinc-400 bg-white px-2 py-1.5 text-xs text-black"
-                >
-                  <option value="auto">Auto</option>
-                  <option value="modify">Modify website</option>
-                  <option value="browse">Auto Browse</option>
-                </select>
-                <button
-                  type="button"
-                  onClick={() => void (generating ? handleCancelGenerate() : handleSend())}
-                  disabled={generating ? cancelling : !canSend}
-                  aria-label="Send"
-                  title={generating ? 'Cancel generation' : 'Send'}
-                  className="h-9 w-9 shrink-0 rounded-full bg-violet-600 text-white hover:bg-violet-500 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-500"
-                >
-                  {generating ? '■' : '➤'}
-                </button>
-              </div>
+              {privacyLine && (
+                <p className="mt-1.5 px-1 text-[11px] text-black">{privacyLine}</p>
+              )}
             </div>
           </div>
         )}
       </main>
 
-      <footer className="border-t border-zinc-300 px-3 py-1.5">
+      <footer className="border-t border-zinc-200 px-3 py-2 text-center">
         <ReportButton site={site} disabled={!site || booting} onReport={handleReport} />
       </footer>
     </div>

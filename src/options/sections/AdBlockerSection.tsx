@@ -208,7 +208,7 @@ export function AdBlockerSection() {
       </div>
 
       {v1 && (
-        <div className="rounded-lg border border-zinc-300 bg-white p-3">
+        <div className="rounded-lg p-3">
           <p className="text-sm font-medium text-black">AI visual ad detection</p>
           <p className="mt-0.5 text-xs text-black">
             Additional AI pass: looks at a screenshot of the page plus suspicious elements and
@@ -305,7 +305,7 @@ export function AdBlockerSection() {
         }
       />
 
-      <div className="rounded-lg border border-zinc-300 bg-white p-3">
+      <div className="rounded-lg p-3">
         <p className="text-sm font-medium text-black">Blocked so far</p>
         {stats ? (
           <dl className="mt-2 grid grid-cols-3 gap-2 text-center">
@@ -361,7 +361,7 @@ export function AdBlockerSection() {
         )}
       </div>
 
-      <div className="rounded-lg border border-zinc-300 bg-white p-3">
+      <div className="rounded-lg p-3">
         <p className="text-sm font-medium text-black">Test a URL</p>
         <p className="mt-0.5 text-xs text-black">
           Preview what the current mode, allowlist and protected-page rules do to a page.

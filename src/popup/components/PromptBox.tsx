@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react';
+
 interface PromptBoxProps {
   value: string;
   disabled: boolean;
@@ -8,32 +10,32 @@ interface PromptBoxProps {
 const MAX_PROMPT_LENGTH = 2000;
 
 export function PromptBox({ value, disabled, onChange, onSubmit }: PromptBoxProps) {
+  const ref = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+  }, [value]);
+
   return (
-    <div>
-      <label htmlFor="awm-prompt" className="mb-1 block text-xs font-medium text-black">
-        Describe the new look
-      </label>
-      <textarea
-        id="awm-prompt"
-        value={value}
-        disabled={disabled}
-        onChange={(event) => onChange(event.target.value.slice(0, MAX_PROMPT_LENGTH))}
-        onKeyDown={(event) => {
-          if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
-            event.preventDefault();
-            onSubmit();
-          }
-        }}
-        rows={3}
-        placeholder="Dark glassy header, rounded cards, teal accents…"
-        className="w-full rounded-lg border border-zinc-400 bg-zinc-100 px-2.5 py-2 text-sm text-black placeholder:text-zinc-500 focus:border-violet-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-      />
-      <div className="mt-0.5 flex items-center justify-between text-xs text-black">
-        <span>Ctrl+Enter to generate</span>
-        <span aria-label={`${value.length} of ${MAX_PROMPT_LENGTH} characters`}>
-          {value.length}/{MAX_PROMPT_LENGTH}
-        </span>
-      </div>
-    </div>
+    <textarea
+      ref={ref}
+      id="awm-prompt"
+      value={value}
+      disabled={disabled}
+      onChange={(event) => onChange(event.target.value.slice(0, MAX_PROMPT_LENGTH))}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' && (!event.shiftKey || event.metaKey || event.ctrlKey)) {
+          event.preventDefault();
+          onSubmit();
+        }
+      }}
+      rows={1}
+      placeholder="Ask AI Website Modifier…"
+      style={{ maxHeight: 120 }}
+      className="w-full border-0 bg-transparent p-0 text-sm text-black placeholder:text-zinc-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+    />
   );
 }

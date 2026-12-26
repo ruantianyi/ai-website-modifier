@@ -295,7 +295,7 @@ export function AccountSection() {
           />
         }
       />
-      <div className="rounded-lg border border-zinc-300 bg-white p-3 text-xs text-black">
+      <div className="rounded-lg p-3 text-xs text-black">
         {syncUsage ? (
           <p>
             Sync storage:{' '}
@@ -309,7 +309,7 @@ export function AccountSection() {
         )}
       </div>
 
-      <div className="rounded-lg border border-zinc-300 bg-white p-3">
+      <div className="rounded-lg p-3">
         <p className="text-sm font-medium text-black">
           Cloud account{' '}
           <span className="ml-1 rounded-full bg-zinc-200 px-2 py-0.5 text-[11px] font-semibold text-black">

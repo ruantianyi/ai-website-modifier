@@ -37,7 +37,7 @@ export function AuthChip({ status, loading, onSignIn }: AuthChipProps) {
       type="button"
       onClick={onSignIn}
       title="Sign in to sync and share designs"
-      className="rounded-full bg-zinc-200 px-2.5 py-1 text-xs font-semibold text-black hover:bg-violet-600 hover:text-white"
+      className="rounded-full bg-zinc-200 px-2.5 py-1 text-xs font-semibold text-black hover:bg-zinc-950 hover:text-white"
     >
       Sign in
     </button>

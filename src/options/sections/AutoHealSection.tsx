@@ -308,7 +308,7 @@ export function AutoHealSection() {
           {diag}
         </pre>
       )}
-      <div className="rounded-lg border border-zinc-300 bg-white p-3">
+      <div className="rounded-lg p-3">
         <div className="flex items-center justify-between">
           <p className="text-sm font-medium text-black">Pending fixes (ask-first mode)</p>
           <ActionButton onClick={refreshProposals}>Refresh</ActionButton>

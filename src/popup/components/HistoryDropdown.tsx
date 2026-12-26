@@ -55,7 +55,7 @@ export function HistoryDropdown({ versions, disabled, restoringId, onRestore }: 
         aria-haspopup="listbox"
         aria-expanded={open}
         title={empty ? 'No saved versions for this site yet.' : 'Restore a previous version'}
-        className="flex w-full items-center justify-between rounded-lg bg-zinc-200 px-2.5 py-1.5 text-xs font-medium text-black hover:bg-zinc-700 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+        className="flex w-full items-center justify-between rounded-lg bg-zinc-200 px-2.5 py-1.5 text-xs font-medium text-black hover:bg-zinc-300 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
       >
         <span>Version history ({versions.length})</span>
         <span aria-hidden="true" className="text-[10px] text-black">

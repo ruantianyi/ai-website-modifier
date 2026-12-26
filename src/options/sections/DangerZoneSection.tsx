@@ -81,7 +81,7 @@ export function DangerZoneSection({ replace }: Props) {
       description="Irreversible actions. Each one requires typing a confirmation word."
     >
       <div className="space-y-3">
-        <div className="flex items-center justify-between gap-4 rounded-lg border border-zinc-300 p-3">
+        <div className="flex items-center justify-between gap-4 rounded-lg p-3">
           <div>
             <p className="text-sm font-medium text-black">Remove all API keys</p>
             <p className="text-xs text-black">Signs AI Website Modifier out of every cloud provider on this device.</p>
@@ -90,7 +90,7 @@ export function DangerZoneSection({ replace }: Props) {
             Remove keys…
           </ActionButton>
         </div>
-        <div className="flex items-center justify-between gap-4 rounded-lg border border-zinc-300 p-3">
+        <div className="flex items-center justify-between gap-4 rounded-lg p-3">
           <div>
             <p className="text-sm font-medium text-black">Reset settings to defaults</p>
             <p className="text-xs text-black">Keys and saved styles are kept; every setting returns to default.</p>

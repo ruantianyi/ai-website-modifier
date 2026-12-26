@@ -268,7 +268,7 @@ export function AIModelSection() {
         }
       />
 
-      <div className="rounded-lg border border-zinc-300 bg-white p-3">
+      <div className="rounded-lg p-3">
         <p className="text-sm font-medium text-black">Cloud providers (bring your own key)</p>
         <p className="mt-0.5 text-xs text-black">
           Toggle providers on or off and set their priority with ▲▼. Keys are stored only in this browser.
@@ -407,7 +407,7 @@ export function AIModelSection() {
         </div>
       </div>
 
-      <div className="rounded-lg border border-zinc-300 bg-white p-3">
+      <div className="rounded-lg p-3">
         <p className="text-sm font-medium text-black">Custom endpoints</p>
         <p className="mt-0.5 text-xs text-black">Base URLs used when the matching provider above is enabled.</p>
         <div className="mt-3 space-y-3">
@@ -501,7 +501,7 @@ export function AIModelSection() {
         </div>
       </div>
 
-      <div className="rounded-lg border border-zinc-300 bg-white p-3">
+      <div className="rounded-lg p-3">
         <p className="text-sm font-medium text-black">My endpoints (as many as you want)</p>
         <p className="mt-0.5 text-xs text-black">
           Add any number of OpenAI-compatible servers — each with its own URL, key, and model.
@@ -513,7 +513,7 @@ export function AIModelSection() {
             const enabled = s.preferredOrder.includes(ref);
             const rank = s.preferredOrder.indexOf(ref);
             return (
-              <div key={e.id} className="flex flex-col gap-1.5 rounded-lg border border-zinc-300 p-2">
+              <div key={e.id} className="flex flex-col gap-1.5 rounded-lg p-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Toggle label={`Enable ${e.label}`} checked={enabled} onChange={(on) => toggleProvider(ref, on)} />
@@ -628,7 +628,7 @@ export function AIModelSection() {
               disabled={!newUrlValid}
               title={newUrl.trim() && !newUrlValid ? 'Enter an http(s) URL' : 'Add this endpoint'}
               onClick={addCustomEndpoint}
-              className="rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-500 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-500"
+              className="rounded-lg bg-zinc-950 px-3 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-500"
             >
               + Add endpoint
             </button>
@@ -636,7 +636,7 @@ export function AIModelSection() {
         </div>
       </div>
 
-      <div className="rounded-lg border border-zinc-300 bg-white p-3">
+      <div className="rounded-lg p-3">
         <p className="text-sm font-medium text-black">Local model</p>
         <p className="mt-0.5 text-xs text-black">
           Detected RAM tier: <span className="font-semibold text-black">{RAM_TIER_LABELS[tier]}</span>

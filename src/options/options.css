@@ -4,7 +4,7 @@
 
 :root {
   color-scheme: light;
-  --restyle-accent: #8b5cf6;
+  --restyle-accent: #09090b;
 }
 
 html, body {
@@ -15,8 +15,8 @@ html, body {
 
 /* Light theme follows the stored Appearance setting. */
 html:not(.dark), html:not(.dark) body {
-  background-color: #fafafa;
-  color: #18181b;
+  background-color: #ffffff;
+  color: #09090b;
 }
 
 /* Compact density tightens section padding. */
@@ -26,7 +26,7 @@ html[data-density='compact'] section[id^='section-'] > div:last-child {
 }
 
 :focus-visible {
-  outline: 2px solid #8b5cf6;
+  outline: 2px solid #09090b;
   outline-offset: 1px;
 }
 
@@ -34,7 +34,7 @@ html[data-density='compact'] section[id^='section-'] > div:last-child {
   width: 10px;
 }
 ::-webkit-scrollbar-thumb {
-  background: #a1a1aa;
+  background: #d4d4d8;
   border-radius: 5px;
 }
 ::-webkit-scrollbar-track {

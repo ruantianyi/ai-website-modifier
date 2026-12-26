@@ -8,9 +8,9 @@ interface AllowlistToggleProps {
 
 export function AllowlistToggle({ site, checked, disabled, busy, onToggle }: AllowlistToggleProps) {
   return (
-    <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-300 bg-white px-2.5 py-2">
-      <span className="min-w-0 text-xs text-black">
-        Active on <span className="break-all font-mono text-xs text-black">{site}</span>
+    <div className="flex items-center justify-between gap-2 rounded-2xl border border-zinc-200 bg-white px-3 py-2.5">
+      <span className="min-w-0 text-sm text-black">
+        Active on <span className="break-all font-mono text-sm text-black">{site}</span>
       </span>
       <button
         type="button"
@@ -20,7 +20,7 @@ export function AllowlistToggle({ site, checked, disabled, busy, onToggle }: All
         disabled={disabled || busy}
         onClick={() => onToggle(!checked)}
         title={checked ? `Pause on ${site}` : `Enable on ${site}`}
-        className={`relative h-5 w-9 shrink-0 rounded-full transition-colors focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 ${checked ? 'bg-violet-600' : 'bg-zinc-700'}`}
+        className={`relative h-5 w-9 shrink-0 rounded-full transition-colors focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 ${checked ? 'bg-zinc-950' : 'bg-zinc-300'}`}
       >
         <span
           aria-hidden="true"
