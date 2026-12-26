@@ -85,7 +85,7 @@ import {
   searchPublicMods,
 } from '../shared/modfinder.js';
 import { AutoRunner, coerceAction, getAutoState, requestAutoStop } from '../auto/agent.js';
-import { isAutoBrowseSupported, isDrivenTab } from '../auto/driver.js';
+import { detachOrphanedDrivenTabs, isAutoBrowseSupported, isDrivenTab } from '../auto/driver.js';
 import { closeAllOwnedTabs, forgetTab } from '../auto/group.js';
 import { unsuspendTab } from '../shared/suspendedTabs.js';
 import {
@@ -1995,6 +1995,9 @@ function init(): void {
   }
 
   const startupSync = (): void => {
+    // Release debugger attachments orphaned by a previous worker's death
+    // (Auto Browse only — ad-blocker flows never attach the debugger).
+    void detachOrphanedDrivenTabs().catch(() => undefined);
     void syncAdblockFromSettings().catch(() => undefined);
     void syncProviderEndpoints().catch(() => undefined);
     void migrateLegacySiteStyles().catch(() => undefined);

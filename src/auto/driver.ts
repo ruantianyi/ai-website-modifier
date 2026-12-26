@@ -100,6 +100,75 @@ export function isDrivenTab(tabId: number): boolean {
   return drivenTabs.has(tabId);
 }
 
+/* Orphan guard: if the service worker dies mid-session, Chrome keeps the
+ * debugger attached (and its "debugging this browser" bar up) with nobody
+ * left to detach. Driven tab ids are mirrored to session storage so the
+ * next worker start can detach exactly the tabs WE attached — never
+ * DevTools or another extension's sessions. */
+const DRIVEN_TABS_KEY = 'awm:drivenTabs';
+
+interface SessionStore {
+  get?: (key: string) => Promise<Record<string, unknown>>;
+  set?: (items: Record<string, unknown>) => Promise<void>;
+  remove?: (key: string) => Promise<void>;
+}
+
+function sessionStore(): SessionStore | null {
+  const g = globalThis as unknown as {
+    chrome?: { storage?: { session?: SessionStore } };
+    browser?: { storage?: { session?: SessionStore } };
+  };
+  return g.chrome?.storage?.session ?? g.browser?.storage?.session ?? null;
+}
+
+async function persistDrivenTabs(): Promise<void> {
+  try {
+    const store = sessionStore();
+    if (!store) return;
+    const list = [...drivenTabs];
+    if (list.length === 0) {
+      if (typeof store.remove === 'function') await store.remove(DRIVEN_TABS_KEY);
+    } else if (typeof store.set === 'function') {
+      await store.set({ [DRIVEN_TABS_KEY]: list });
+    }
+  } catch {
+    /* best-effort — in-memory registry still applies */
+  }
+}
+
+/** Detach debugger sessions orphaned by a previous worker's death. */
+export async function detachOrphanedDrivenTabs(): Promise<number> {
+  const dbg = debuggerApi();
+  const store = sessionStore();
+  if (!dbg || !store || typeof store.get !== 'function') return 0;
+  let ids: number[] = [];
+  try {
+    const raw = await store.get(DRIVEN_TABS_KEY);
+    const list = (raw as Record<string, unknown>)?.[DRIVEN_TABS_KEY];
+    if (Array.isArray(list)) {
+      ids = list.filter((n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0);
+    }
+  } catch {
+    return 0;
+  }
+  let detached = 0;
+  for (const tabId of ids) {
+    try {
+      await dbg.detach({ tabId });
+      detached++;
+    } catch {
+      /* tab already closed or detached — nothing to release */
+    }
+    drivenTabs.delete(tabId);
+  }
+  try {
+    if (typeof store.remove === 'function') await store.remove(DRIVEN_TABS_KEY);
+  } catch {
+    /* ignore */
+  }
+  return detached;
+}
+
 /* ------------------------------------------------------------------ */
 /* Key mapping                                                          */
 /* ------------------------------------------------------------------ */
@@ -262,12 +331,14 @@ export class DriveSession {
     }
     this.attached = true;
     drivenTabs.add(this.tabId);
+    void persistDrivenTabs();
     try {
       dbg.onDetach?.addListener((source, reason) => {
         if (source.tabId === this.tabId) {
           this.detachReason = reason;
           this.attached = false;
           drivenTabs.delete(this.tabId);
+          void persistDrivenTabs();
         }
       });
     } catch {
@@ -308,6 +379,7 @@ export class DriveSession {
     this.stopped = true;
     if (this.driftTimer !== undefined) clearTimeout(this.driftTimer);
     drivenTabs.delete(this.tabId);
+    void persistDrivenTabs();
     if (this.attached && this.dbg) {
       try {
         await this.dbg.detach({ tabId: this.tabId });
